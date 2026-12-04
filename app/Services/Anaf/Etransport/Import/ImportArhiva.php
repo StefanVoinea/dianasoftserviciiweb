@@ -37,7 +37,21 @@ class ImportArhiva
      * Ale aceleiași facturi au același nume după prefix:
      * T02_2_TEDDY_..._10053419.TXT și D01_2_TEDDY_..._10053419.TXT.
      */
-    protected const TIPAR_FISIER = '/^(T01|T02|D01)_(.+)\.(?:txt|text|prn)$/i';
+    protected const TIPAR_FISIER = '/^(T01|T02|D01|T05|D04)_(.+)\.(?:txt|text|prn)$/i';
+
+    /**
+     * [2026-12-04] Transferul de marfă între două magazine ale clientului.
+     *
+     * Vine cu alte două fișiere: T05_* — recapitulația pe coduri vamale, ca
+     * T02, dar fără țara de origine — și D04_* — detaliul documentului „TDN SH
+     * TRANSFER FROM SHOP", cu magazinul care trimite („Supplier") și cel care
+     * primește („Consignee"). Arhiva nu avea niciun fișier cunoscut, iar
+     * importul se oprea cu „Nu s-a găsit nimic de citit".
+     */
+    protected const SEMN_TRANSFER = '/TRANSFER\s+FROM\s+SHOP/i';
+
+    /** Scopul liniilor la transfer: „Transfer între gestiuni". */
+    protected const SCOP_TRANSFER = 704;
 
     /** Orașele reședință de județ, pentru județul locului de descărcare. */
     protected const ORASE = [
@@ -170,6 +184,7 @@ class ImportArhiva
                 'Retur ' . $factura,
                 'Retur ' . $factura . ' (TTN)',
                 'Retur ' . $factura . ' (LIC)',
+                'Transfer ' . $factura,
             ];
 
             if (EtransportDeclaratie::whereIn('referinta_interna', $referinte)->exists()) {
@@ -504,6 +519,12 @@ class ImportArhiva
         }
 
         $antet = $citit['antet'];
+
+        // [2026-12-04] Transferul intre magazine isi are ciorna lui, pe drum national.
+        if (isset($bucati['D04'])) {
+            return [$this->ciornaTransferului($factura, $bucati['D04'], $citit, $cifDeclarant, $userId)];
+        }
+
         // Bifa „marfă retur" e mai tare decât ce se citește din fișiere.
         $retur = $this->marfaRetur || $this->esteRetur($bucati);
 
@@ -635,6 +656,155 @@ class ImportArhiva
     }
 
     /**
+     * [2026-12-04] Ciorna unui transfer de marfă între două magazine.
+     *
+     * Marfa nu trece frontiera: e un transport național (TTN), de la magazinul
+     * care trimite la cel care primește, cu scopul „Transfer între gestiuni".
+     * Marfa rămâne a clientului, deci tot el e și partenerul, iar documentul e
+     * un aviz de însoțire, nu o factură. Liniile vin din T05, cele două
+     * magazine din D04.
+     */
+    protected function ciornaTransferului(
+        string $numar,
+        string $detaliu,
+        array $citit,
+        ?string $cifDeclarant,
+        ?int $userId
+    ): EtransportDeclaratie {
+        $antet = $citit['antet'];
+        $data = $antet['document_data'] ?? $this->dataTransferului($detaliu);
+        $valuta = $antet['valuta'] ?? 'EUR';
+        $curs = $data ? (float) cursBNR($data, $valuta) : 0.0;
+
+        $linii = [];
+
+        foreach ($citit['linii'] as $linie) {
+            $linie['scop_operatiune'] = self::SCOP_TRANSFER;
+            $linie['valoare_lei'] = $curs > 0 && $linie['valoare'] !== null
+                ? round($linie['valoare'] * $curs, 2)
+                : null;
+
+            $linii[] = $linie;
+        }
+
+        $plecare = $this->magazinulTransferului($detaliu, 'Supplier');
+        $sosire = $this->magazinulTransferului($detaliu, 'Consignee');
+
+        foreach (['plecare' => $plecare, 'sosire' => $sosire] as $capat => $magazin) {
+            if (trim((string) ($magazin['strada'] ?? '')) === '') {
+                $this->note[] = 'nu am găsit adresa magazinului de ' . $capat . '; completați-o pe ciornă.';
+            }
+        }
+
+        return EtransportDeclaratie::create([
+            'stare' => 'ciorna',
+            'referinta_interna' => 'Transfer ' . $numar,
+            'tip_operatiune' => 30,
+            'cif_declarant' => $cifDeclarant,
+            'transportator_tara' => 'RO',
+            'partener_tara' => 'RO',
+            'partener_cod' => $cifDeclarant,
+            'partener_denumire' => $this->denumireaClientului(),
+            'documente' => [[
+                'tip' => 30,
+                'numar' => $numar,
+                'data' => $data ?: '',
+                'observatii' => '',
+            ]],
+            'linii' => $linii,
+            'valuta' => $valuta,
+            'curs' => $curs ?: null,
+            'loc_start' => ['tip' => 'adresa'] + $plecare,
+            'loc_final' => ['tip' => 'adresa'] + $sosire,
+            'fisiere_importate' => ['arhiva: transfer ' . $numar],
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Un magazin al transferului, din antetul detaliului D04:
+     *
+     *   Supplier.....:  0029818 036
+     *   NEG0002450      S.C. EMPORIO COM SRL                Payment .......: ...
+     *                   ELECTROPUTERE MALL SHOPPING MALL, CALEA
+     *                   200000     CRAIOVA     RO
+     *
+     * Antetul are două coloane pe același rând; se ia doar cea din stânga,
+     * tăiată la trei spații. Strada e tăiată de furnizor la 40 de caractere,
+     * așa că la un magazin cunoscut adresa se ia din ultima lui declarație
+     * primită de ANAF, iar denumirea din gestiune.
+     *
+     * @param string $rol  „Supplier" (cine trimite) sau „Consignee" (cine primește)
+     * @return array<string, mixed>
+     */
+    protected function magazinulTransferului(string $detaliu, string $rol): array
+    {
+        $randuri = preg_split('/\r\n|\r|\n/', $detaliu);
+        $magazin = [];
+
+        foreach ($randuri as $index => $rand) {
+            if (!preg_match('/^\s*' . $rol . '\.*\s*:/i', $rand)) {
+                continue;
+            }
+
+            if (preg_match('/^\s*(NEG\w+)\s{2,}(.+?)(?:\s{3,}|\s*$)/i', $randuri[$index + 1] ?? '', $gasit)) {
+                $magazin['magazin_cod'] = mb_strtoupper($gasit[1]);
+                $magazin['magazin_denumire'] = trim($gasit[2]);
+            }
+
+            $oras = '/^\s*(\d{5,6})\s+(.+?)\s{2,}RO(?:\s|$)/i';
+
+            if (!preg_match($oras, $randuri[$index + 2] ?? '')
+                && preg_match('/^\s+(\S.*?)(?:\s{3,}|\s*$)/', $randuri[$index + 2] ?? '', $gasit)) {
+                $magazin['strada'] = trim($gasit[1], ' ,');
+            }
+
+            foreach ([$index + 3, $index + 2] as $randOras) {
+                if (!preg_match($oras, $randuri[$randOras] ?? '', $gasit)) {
+                    continue;
+                }
+
+                $magazin['localitate'] = trim($gasit[2]);
+
+                $judet = self::ORASE[strtoupper(trim($gasit[2]))] ?? null;
+
+                if ($judet !== null) {
+                    $magazin['cod_judet'] = $judet;
+                }
+
+                if ((int) $gasit[1] !== 0) {
+                    $magazin['cod_postal'] = $gasit[1];
+                }
+
+                break;
+            }
+
+            break;
+        }
+
+        $gestiune = isset($magazin['magazin_cod'])
+            ? ($this->gestiunile()[$magazin['magazin_cod']] ?? null)
+            : null;
+
+        if ($gestiune !== null) {
+            $magazin['magazin_denumire'] = $gestiune->denumire;
+            $magazin = $this->adresaValidata($magazin);
+        }
+
+        return $magazin;
+    }
+
+    /** Data transferului, din antetul D04: „Number ......:  150446    Dt   4/12/2026". */
+    protected function dataTransferului(string $detaliu): ?string
+    {
+        if (preg_match('/Number\s*\.*\s*:\s*\d+\s+Dt\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/i', $detaliu, $gasit)) {
+            return sprintf('%04d-%02d-%02d', $gasit[3], $gasit[2], $gasit[1]);
+        }
+
+        return null;
+    }
+
+    /**
      * Așază un raport la factura lui.
      *
      * Fișierele din arhive își spun felul din nume: „T02_...", „D01_...". Cele
@@ -676,7 +846,10 @@ class ImportArhiva
         }
 
         if (preg_match(self::TIPAR_FISIER, $nume, $gasit)) {
-            $grupuri[$gasit[2]][strtoupper($gasit[1])] = $continut;
+            $fel = strtoupper($gasit[1]);
+
+            // [2026-12-04] T05 e recapitulatia transferului: se citeste ca T02.
+            $grupuri[$gasit[2]][$fel === 'T05' ? 'T02' : $fel] = $continut;
 
             return true;
         }
@@ -743,6 +916,11 @@ class ImportArhiva
             return 'T02';
         }
 
+        // [2026-12-04] Detaliul transferului intre magazine.
+        if (preg_match(self::SEMN_TRANSFER, $continut) && preg_match('/^\s*Consignee\.*\s*:/mi', $continut)) {
+            return 'D04';
+        }
+
         // Distinta: „DISTINTA CON LISTINI VENDITA", cu blocul „Destinazione".
         if (preg_match('/DISTINTA|^\s*Destinazione\.*\s*:/mi', $continut)) {
             return 'D01';
@@ -756,7 +934,18 @@ class ImportArhiva
     {
         $tipar = '/^\s*(?:Doc number|Documents|Numero documento|Number)\s*\.*\s*:\s*(\d+)\s+(?:of|del)\b/im';
 
-        return preg_match($tipar, $continut, $gasit) ? $gasit[1] : null;
+        if (preg_match($tipar, $continut, $gasit)) {
+            return $gasit[1];
+        }
+
+        /*
+         * [2026-12-04] Detaliul transferului (D04) il poarta altfel, cu zerourile
+         * din fata, cum e scris si in recapitulatia lui:
+         * „Num.Documento Mitten  023\033     0150446  04.12.2026".
+         */
+        $transfer = '/Num\.Documento\s+\S+\s+\S+\s+(\d+)\s+\d{2}\.\d{2}\.\d{4}/i';
+
+        return preg_match($transfer, $continut, $gasit) ? $gasit[1] : null;
     }
 
     /**

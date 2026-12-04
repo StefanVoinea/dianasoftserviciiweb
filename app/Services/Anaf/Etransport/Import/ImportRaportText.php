@@ -29,10 +29,26 @@ class ImportRaportText implements ParserFisier
      */
     public const SEMN = '/^\s*Made In_+/mi';
 
-    /** Este acesta recapitulația pe coduri vamale (T02)? */
+    /**
+     * [2026-12-04] Recapitulația transferului între magazine (T05).
+     *
+     * Marfa mutată dintr-un magazin în altul nu mai are țara de origine pe
+     * rând: linia începe de-a dreptul cu codul vamal, iar antetul de coloane
+     * cu „Taric", fără „Made In":
+     *
+     *   61091000  Magliette,T-shirt e camiciole, a maglia, di cotone   45,919   50,490   415   EUR   1.000,98
+     *
+     * Tabelul de la coadă („Taric___ Document___ Date___") are tot coduri
+     * vamale la început, dar nu poartă valută, deci nu se potrivește.
+     */
+    protected const LINIE_FARA_TARA = '/^\s+(\d{8})\s+(\S.*?)\s+([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)\s+([A-Z]{3})\s+([\d.,]+)\s*$/u';
+
+    public const SEMN_FARA_TARA = '/^\s*_+\s*Taric_+/mi';
+
+    /** Este acesta recapitulația pe coduri vamale (T02, ori T05 la transferuri)? */
     public static function recunoaste(string $continut): bool
     {
-        return (bool) preg_match(self::SEMN, $continut);
+        return (bool) preg_match(self::SEMN, $continut) || (bool) preg_match(self::SEMN_FARA_TARA, $continut);
     }
 
     /**
@@ -77,6 +93,25 @@ class ImportRaportText implements ParserFisier
                 ];
 
                 $antet['valuta'] = $antet['valuta'] ?: $gasit[7];
+
+                continue;
+            }
+
+            // [2026-12-04] Transferul intre magazine: aceeasi linie, fara tara de origine.
+            if (preg_match(self::LINIE_FARA_TARA, $rand, $gasit)) {
+                $linii[] = [
+                    'cod_tarifar' => $gasit[1],
+                    'denumire' => trim($gasit[2]),
+                    'cantitate' => $this->numar($gasit[5]),
+                    'um' => 'H87',
+                    'greutate_neta' => $this->numar($gasit[3]),
+                    'greutate_bruta' => $this->numar($gasit[4]),
+                    'valoare' => $this->numar($gasit[7]),
+                    'tara_origine' => null,
+                    'document' => null,
+                ];
+
+                $antet['valuta'] = $antet['valuta'] ?: $gasit[6];
 
                 continue;
             }
