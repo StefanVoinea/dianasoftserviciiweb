@@ -3,7 +3,9 @@
 namespace App\Mail\Transport;
 
 use Illuminate\Mail\Transport\Transport;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Swift_Attachment;
 use Swift_Mime_SimpleMessage;
 use Swift_MimePart;
@@ -34,14 +36,34 @@ class ZeptoMailTransport extends Transport
     {
         $this->beforeSendPerformed($message);
 
-        $raspuns = Http::withHeaders([
-            'Authorization' => 'Zoho-enczapikey ' . ($this->config['key'] ?? ''),
-        ])
-            ->timeout($this->config['timeout'] ?? 30)
-            ->post(
-                $this->config['url'] ?? 'https://api.zeptomail.eu/v1.1/email',
-                $this->sarcina($message)
-            );
+        $sarcina = $this->sarcina($message);
+        $incercari = 3;
+
+        for ($incercare = 1; ; $incercare++) {
+            try {
+                $raspuns = Http::withHeaders([
+                    'Authorization' => 'Zoho-enczapikey ' . ($this->config['key'] ?? ''),
+                ])
+                    ->timeout($this->config['timeout'] ?? 30)
+                    ->post(
+                        $this->config['url'] ?? 'https://api.zeptomail.eu/v1.1/email',
+                        $sarcina
+                    );
+
+                break;
+            } catch (ConnectionException $e) {
+                // Se reia doar cand legatura a cazut inainte ca cererea sa plece
+                // (rezolvare de nume, conectare, negociere TLS — cURL 6, 7, 35):
+                // emailul sigur n-a ajuns la ZeptoMail, deci nu se poate dubla.
+                // La expirarea timpului de raspuns nu se reia, ca poate a plecat.
+                if ($incercare >= $incercari || ! preg_match('/cURL error (6|7|35):/', $e->getMessage())) {
+                    throw $e;
+                }
+
+                Log::warning('ZeptoMail: legatura a cazut (incercarea ' . $incercare . ' din ' . $incercari . '), se reia: ' . $e->getMessage());
+                sleep(2 * $incercare);
+            }
+        }
 
         if ($raspuns->failed()) {
             $detalii = $raspuns->json('message')
