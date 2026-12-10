@@ -8,6 +8,7 @@ use App\Models\PortalJustModificare;
 use App\Models\PortalJustMonitorizare;
 use App\Services\Just\MonitorizarePortalJust;
 use App\Services\Just\PortalJustException;
+use App\Services\Just\PortalJustFaraRaspunsException;
 use App\Services\Notificari\Fcm;
 use App\Support\ContextCompanie;
 use Illuminate\Console\Command;
@@ -28,6 +29,12 @@ class MonitorizeazaPortalJust extends Command
                             {--fara-email : Doar verifică și înregistrează, fără să trimită emailuri}';
 
     protected $description = 'Verifică dosarele urmărite în Portal Just și trimite modificările pe email';
+
+    /**
+     * [2026-12-08] Portalul n-a răspuns la o cerere: în rularea aceasta nu mai
+     * întrebăm nimic. Înștiințările deja găsite se trimit în continuare.
+     */
+    protected $portalulTace = false;
 
     public function handle(MonitorizarePortalJust $serviciu): int
     {
@@ -56,6 +63,7 @@ class MonitorizeazaPortalJust extends Command
         }
 
         $totalModificari = 0;
+        $this->portalulTace = false;
 
         foreach ($companii as $companie) {
             $totalModificari += ContextCompanie::pentru($companie, function () use ($serviciu, $companie) {
@@ -87,8 +95,21 @@ class MonitorizeazaPortalJust extends Command
         $gasite = 0;
 
         foreach ($monitorizari as $monitorizare) {
+            if ($this->portalulTace) {
+                break;
+            }
+
             try {
                 $modificari = $serviciu->verifica($monitorizare);
+            } catch (PortalJustFaraRaspunsException $e) {
+                // Restul dosarelor ar astepta la fel, cate un minut si jumatate fiecare:
+                // runda se incheie aici si se reia la ora urmatoare.
+                $this->portalulTace = true;
+
+                Log::warning('Portal Just nu răspunde; verificarea se reia la rularea următoare.');
+                $this->warn('  ' . $monitorizare->valoare . ' — ' . $e->getMessage());
+
+                break;
             } catch (PortalJustException $e) {
                 Log::warning('Portal Just: verificare eșuată pentru ' . $monitorizare->valoare . ': ' . $e->getMessage());
                 $this->warn('  ' . $monitorizare->valoare . ' — ' . $e->getMessage());

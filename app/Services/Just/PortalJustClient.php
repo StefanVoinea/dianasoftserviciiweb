@@ -3,6 +3,7 @@
 namespace App\Services\Just;
 
 use App\Services\Anaf\Format;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use SimpleXMLElement;
@@ -104,8 +105,16 @@ class PortalJustClient
         $minute = (int) config('portaljust.cache_institutii_minute');
 
         return Cache::remember('portaljust.institutii', now()->addMinutes($minute), function () {
-            $raspuns = Http::timeout((int) config('portaljust.timeout'))
-                ->get(config('portaljust.url') . '?WSDL');
+            try {
+                $raspuns = Http::timeout((int) config('portaljust.timeout'))
+                    ->get(config('portaljust.url') . '?WSDL');
+            } catch (ConnectionException $e) {
+                throw new PortalJustFaraRaspunsException(
+                    'Portal Just nu a răspuns. Încercați din nou peste câteva minute.',
+                    0,
+                    $e
+                );
+            }
 
             if ($raspuns->failed()) {
                 throw new PortalJustException('Lista instanțelor nu a putut fi citită de la Portal Just.');
@@ -200,13 +209,27 @@ class PortalJustClient
             . $corp
             . '</' . $metoda . '></soap:Body></soap:Envelope>';
 
-        $raspuns = Http::timeout((int) config('portaljust.timeout'))
-            ->withHeaders([
-                'Content-Type' => 'text/xml; charset=utf-8',
-                'SOAPAction' => '"' . $spatiu . '/' . $metoda . '"',
-            ])
-            ->withBody($plic, 'text/xml; charset=utf-8')
-            ->post(config('portaljust.url'));
+        /*
+         * [2026-12-08] Portalul care tace nu e o eroare a noastră. Până acum
+         * expirarea cererii ieșea de aici ca excepție de rețea, nu ca
+         * PortalJustException: comanda din planificator nu o prindea, se oprea
+         * la jumătate și pleca un email de alarmă despre „calculatorul clientului".
+         */
+        try {
+            $raspuns = Http::timeout((int) config('portaljust.timeout'))
+                ->withHeaders([
+                    'Content-Type' => 'text/xml; charset=utf-8',
+                    'SOAPAction' => '"' . $spatiu . '/' . $metoda . '"',
+                ])
+                ->withBody($plic, 'text/xml; charset=utf-8')
+                ->post(config('portaljust.url'));
+        } catch (ConnectionException $e) {
+            throw new PortalJustFaraRaspunsException(
+                'Portal Just nu a răspuns. Încercați din nou peste câteva minute.',
+                0,
+                $e
+            );
+        }
 
         if ($raspuns->serverError() || $raspuns->clientError()) {
             throw new PortalJustException($this->eroareDin($raspuns->body(), $raspuns->status()));
