@@ -29,6 +29,18 @@ class CoduriNcVechi
         '62021210' => '62023010', '62021290' => '62023090', '62029200' => ['62023010', '62023090'],
         '62021310' => '62024010', '62021390' => '62024090', '62029300' => ['62024010', '62024090'],
         '62021900' => '62029000', '62029900' => '62029000',
+
+        /*
+         * [2026-12-10] Pantaloni de bumbac pentru femei, scriși doar pe șase cifre.
+         *
+         * Pe factura 10100135 (noiembrie) furnizorul a trecut 6204 62 00, „Pantaloni,
+         * incl. quelli che scendono sino al ginocchio, di cotone". Codul acesta n-a
+         * fost niciodată în nomenclator: la 6204 62 ultimele două cifre spun felul —
+         * 31 denim, 33 catifea reiată, 39 alți pantaloni, 51/59 salopete, 90 șorturi.
+         * Pe aceeași factură denimul stă pe rândul lui (62046231), deci ce a rămas
+         * nedespărțit merge la „alți pantaloni".
+         */
+        '62046200' => '62046239',
     ];
 
     /**

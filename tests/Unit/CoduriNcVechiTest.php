@@ -27,6 +27,15 @@ class CoduriNcVechiTest extends TestCase
         $this->assertSame('62024090', CoduriNcVechi::actual('62029300', 1.2));
     }
 
+    /** [2026-12-10] Factura 10100135: 6204 62 00 nu există, pantalonii merg la „altele". */
+    public function test_pantalonii_de_bumbac_scrisi_pe_sase_cifre_merg_la_alti_pantaloni()
+    {
+        $this->assertSame('62046239', CoduriNcVechi::actual('62046200'));
+        $this->assertSame('62046239', CoduriNcVechi::actual('62046200', 0.37));
+        // Denimul, scris intreg de furnizor, nu se atinge.
+        $this->assertSame('62046231', CoduriNcVechi::actual('62046231'));
+    }
+
     public function test_codul_de_azi_ramane_cum_e()
     {
         $this->assertSame('62013010', CoduriNcVechi::actual('62013010', 3.0));
