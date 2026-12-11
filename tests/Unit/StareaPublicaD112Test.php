@@ -200,6 +200,28 @@ class StareaPublicaD112Test extends TestCase
     }
 
     /**
+     * [2026-12-11] Cand legatura cu ANAF cade inainte de orice raspuns, lotul de
+     * intrebari intoarce un Response gol pe dinauntru. Intrebat de stare, arunca
+     * „Call to a member function getStatusCode() on null" si oprea preluarea
+     * recipiselor pentru toata firma. Acum e doar un raspuns care n-a venit.
+     */
+    public function test_raspunsul_gol_din_lot_nu_opreste_preluarea(): void
+    {
+        $serviciu = app(RecipisaService::class);
+
+        $cantareste = new \ReflectionMethod($serviciu, 'aVenitCuBine');
+        $cantareste->setAccessible(true);
+
+        $gol = new \Illuminate\Http\Client\Response(null);
+
+        $this->assertFalse($cantareste->invoke($serviciu, $gol));
+
+        $bun = new \Illuminate\Http\Client\Response(new \GuzzleHttp\Psr7\Response(200, [], 'pagina'));
+
+        $this->assertTrue($cantareste->invoke($serviciu, $bun));
+    }
+
+    /**
      * O declaratie care tine minte ce i se scrie, fara sa treaca prin baza.
      *
      * Aici se cantareste interogarea, nu asezarea in baza de date; iar o

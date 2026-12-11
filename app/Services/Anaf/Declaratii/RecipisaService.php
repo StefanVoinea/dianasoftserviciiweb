@@ -460,10 +460,27 @@ class RecipisaService
                  * dinainte, cu o intrebare a ei, si acolo pricina ajunge in
                  * jurnal ca pana acum.
                  */
-                if ($raspuns instanceof Response && $raspuns->successful()) {
+                if ($raspuns instanceof Response && $this->aVenitCuBine($raspuns)) {
                     $this->paginiStare[$declaratie->id] = $raspuns->body();
                 }
             }
+        }
+    }
+
+    /**
+     * Raspunsul din lot chiar poarta o pagina?
+     *
+     * Cand legatura cu ANAF cade inainte de orice raspuns (expirare, legatura
+     * refuzata), lotul intoarce un Response gol pe dinauntru, iar intrebat de
+     * stare arunca „getStatusCode() on null" si oprea toata preluarea
+     * recipiselor. Un asemenea raspuns e doar unul care n-a venit.
+     */
+    protected function aVenitCuBine(Response $raspuns): bool
+    {
+        try {
+            return $raspuns->successful();
+        } catch (\Throwable $e) {
+            return false;
         }
     }
 
