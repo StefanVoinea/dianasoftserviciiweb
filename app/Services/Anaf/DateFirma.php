@@ -23,9 +23,13 @@ class DateFirma
     /** @var int secunde */
     protected $asteptare;
 
-    public function __construct(int $asteptare = 15)
+    /** @var int milisecunde între două tranșe de coduri */
+    protected $pauza;
+
+    public function __construct(int $asteptare = 15, int $pauza = 1100)
     {
         $this->asteptare = $asteptare;
+        $this->pauza = $pauza;
     }
 
     /**
@@ -70,6 +74,77 @@ class DateFirma
         }
 
         return $this->limpezeste($gasite[0]);
+    }
+
+    /** Câte coduri primește serviciul într-o singură cerere. */
+    public const CODURI_PE_CERERE = 100;
+
+    /**
+     * [2026-12-11] Denumirile mai multor firme deodată.
+     *
+     * Serviciul primește până la o sută de coduri într-o cerere, deci o mie
+     * două sute de firme se află din treisprezece cereri, în câteva secunde.
+     * Numele rămâne cum îl scrie ANAF, cu majuscule: așa apare și în
+     * documentele din SPV, lângă care stă în listă.
+     *
+     * Ce nu se află — cod necunoscut, serviciu care tace la o tranșă — lipsește
+     * pur și simplu din răspuns; tranșele celelalte se întreabă mai departe.
+     *
+     * @param  array<int, string>  $coduri
+     * @return array<string, string>  cod fiscal (doar cifre) => denumire
+     */
+    public function denumiri(array $coduri): array
+    {
+        $cifre = [];
+
+        foreach ($coduri as $cod) {
+            $curat = ltrim($this->doarCifre((string) $cod), '0');
+
+            // CNP-urile si codurile fara cifre nu au ce cauta aici.
+            if ($curat !== '' && strlen($curat) <= 10) {
+                $cifre[$curat] = (string) $cod;
+            }
+        }
+
+        $denumiri = [];
+        $azi = now()->toDateString();
+
+        foreach (array_chunk(array_keys($cifre), self::CODURI_PE_CERERE) as $nr => $transa) {
+            // ANAF cere cel mult o cerere pe secunda.
+            if ($nr > 0 && $this->pauza > 0) {
+                usleep($this->pauza * 1000);
+            }
+
+            try {
+                $raspuns = Http::timeout($this->asteptare)
+                    ->asJson()
+                    ->post(self::URL, array_map(function ($cui) use ($azi) {
+                        return ['cui' => (int) $cui, 'data' => $azi];
+                    }, $transa));
+            } catch (\Throwable $eroare) {
+                Log::warning('ANAF nu a răspuns la interogarea a ' . count($transa) . ' coduri: ' . $eroare->getMessage());
+
+                continue;
+            }
+
+            if (! $raspuns->successful()) {
+                Log::warning('ANAF a refuzat interogarea a ' . count($transa) . ' coduri (HTTP ' . $raspuns->status() . ')');
+
+                continue;
+            }
+
+            foreach ((array) $raspuns->json('found') as $firma) {
+                $generale = is_array($firma) ? ($firma['date_generale'] ?? []) : [];
+                $cui = ltrim($this->doarCifre($this->fara($generale, 'cui')), '0');
+                $denumire = $this->virguleSubLitere(trim(preg_replace('/\s+/u', ' ', $this->fara($generale, 'denumire'))));
+
+                if ($denumire !== '' && isset($cifre[$cui])) {
+                    $denumiri[$cifre[$cui]] = $denumire;
+                }
+            }
+        }
+
+        return $denumiri;
     }
 
     /**

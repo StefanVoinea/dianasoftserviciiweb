@@ -91,6 +91,34 @@ class AnafSocietatiController extends Controller
         return response()->json(['success' => true, 'data' => $rezultat]);
     }
 
+    /**
+     * [2026-12-11] Numele firmelor fara nume, din serviciul public ANAF.
+     *
+     * Primul pas al butonului „Solicită datele lipsă": nu cere token si se
+     * incheie in cateva secunde, deci lista are nume inainte sa inceapa drumul
+     * lung prin SPV.
+     */
+    public function denumiri(SocietatiService $serviciu)
+    {
+        ragaz(120);
+
+        $rezultat = $serviciu->denumiriDinRegistru();
+
+        if ($rezultat['intrebate'] > 0) {
+            Jurnal::scrie(
+                'entitati_denumiri',
+                sprintf(
+                    'A luat denumirile din serviciul public ANAF: %d aflate din %d firme fără nume',
+                    $rezultat['aflate'],
+                    $rezultat['intrebate']
+                ),
+                $rezultat
+            );
+        }
+
+        return response()->json(['success' => true, 'data' => $rezultat]);
+    }
+
     /** Trimite catre SPV cererile de date identificare si vector fiscal. */
     public function solicita(Request $request, SocietatiService $serviciu)
     {

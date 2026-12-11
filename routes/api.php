@@ -271,6 +271,7 @@ Route::middleware(['auth:api', 'companie.anaf', 'modul:spv'])->group(function ()
     // Societatile pentru care certificatul digital are drept de semnatura
     Route::get('/anaf-societati', 'Api\AnafSocietatiController@index');
     Route::post('/anaf-societati/sincronizeaza', 'Api\AnafSocietatiController@sincronizeaza');
+    Route::post('/anaf-societati/denumiri', 'Api\AnafSocietatiController@denumiri');
     Route::post('/anaf-societati/solicita', 'Api\AnafSocietatiController@solicita');
     Route::put('/anaf-societati/{societate}', 'Api\AnafSocietatiController@update');
     // Datele firmei care intra in antetul declaratiilor (adresa, banca, declarant)

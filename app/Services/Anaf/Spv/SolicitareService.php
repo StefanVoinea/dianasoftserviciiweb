@@ -280,6 +280,19 @@ class SolicitareService
         $preluate = 0;
         $incercate = 0;
 
+        /*
+         * [2026-12-11] Intai raspunsurile din care se citeste ceva — vectorul,
+         * datele de identificare, situatia sintetica —, apoi restul.
+         *
+         * La un certificat cu peste o mie de firme, in SPV stateau deja sute de
+         * raspunsuri vechi (fise de rol, istorice), inscrise si ele in lista de
+         * asteptare. Luate in ordinea sosirii, ele ocupau loturile de cate zece,
+         * iar documentele cerute pentru numele firmelor asteptau la coada.
+         */
+        $solicitari = $solicitari->sortBy(function (SpvSolicitare $solicitare) {
+            return $this->areNevoieDeText($solicitare->tip_document) ? 0 : 1;
+        })->values();
+
         foreach ($solicitari as $solicitare) {
             $mesaj = $this->potrivesteMesaj($solicitare, $mesaje);
 

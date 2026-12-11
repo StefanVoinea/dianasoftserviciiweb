@@ -46,7 +46,12 @@ class AnafSocietate extends Model
      * „document" e denumirea citita din primul document descarcat — o recipisa,
      * o fisa — cat timp nu se stie alta. O inlocuieste oricare dintre celelalte.
      */
-    public const PRIORITATE_SURSE = ['manual' => 3, 'date_identificare' => 2, 'vector' => 1, 'document' => 0];
+    /*
+     * [2026-12-11] „registru" e serviciul public ANAF, intrebat dupa cod. Sta
+     * deasupra vectorului (care da uneori doar „SRL") si sub documentul de
+     * identificare, cerut anume pentru firma.
+     */
+    public const PRIORITATE_SURSE = ['manual' => 4, 'date_identificare' => 3, 'registru' => 2, 'vector' => 1, 'document' => 0];
 
     public function certificat()
     {

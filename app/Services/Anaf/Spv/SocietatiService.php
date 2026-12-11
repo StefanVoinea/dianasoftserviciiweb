@@ -7,6 +7,8 @@ use App\Models\AnafSocietate;
 use App\Support\ContextCompanie;
 use App\Support\PeRand;
 use App\Models\SpvSolicitare;
+use App\Services\Anaf\DateFirma;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Registrul societatilor pentru care certificatul digital are drept de semnatura.
@@ -212,6 +214,57 @@ class SocietatiService
         }
 
         return ['rezultate' => $rezultate, 'erori' => $erori];
+    }
+
+    /**
+     * [2026-12-11] Denumirile firmelor fara nume, luate din serviciul public ANAF.
+     *
+     * Pana acum numele venea numai din documentul „DATE IDENTIFICARE", cerut
+     * prin SPV: o cerere si o descarcare de fiecare firma, amandoua prin token
+     * si cu pauza impusa de ANAF. La un contabil cu 1.285 de entitati, dupa
+     * cinci ore de lucru aveau nume 46 dintre ele, iar restul stateau in lista
+     * doar cu codul.
+     *
+     * Serviciul public raspunde fara certificat, pentru o suta de coduri
+     * deodata. Documentele din SPV se cer in continuare — din ele vin vectorul
+     * si datele firmei —, dar lista are nume din prima clipa.
+     *
+     * Nu arunca nimic: un serviciu care tace lasa firmele cum erau.
+     *
+     * @return array{intrebate: int, aflate: int}
+     */
+    public function denumiriDinRegistru(): array
+    {
+        $faraNume = AnafSocietate::inLucru()
+            ->where('tip', '!=', 'pf')
+            ->where(function ($intrebare) {
+                $intrebare->whereNull('denumire')->orWhere('denumire', '');
+            })
+            ->get();
+
+        if ($faraNume->isEmpty()) {
+            return ['intrebate' => 0, 'aflate' => 0];
+        }
+
+        try {
+            $denumiri = app(DateFirma::class)->denumiri($faraNume->pluck('cif')->all());
+        } catch (\Throwable $e) {
+            Log::warning('Denumirile din serviciul public ANAF nu au putut fi luate: ' . $e->getMessage());
+
+            return ['intrebate' => $faraNume->count(), 'aflate' => 0];
+        }
+
+        $aflate = 0;
+
+        foreach ($faraNume as $societate) {
+            $denumire = $denumiri[$societate->cif] ?? null;
+
+            if ($denumire !== null && $societate->seteazaDenumire($denumire, 'registru')) {
+                $aflate++;
+            }
+        }
+
+        return ['intrebate' => $faraNume->count(), 'aflate' => $aflate];
     }
 
     /**

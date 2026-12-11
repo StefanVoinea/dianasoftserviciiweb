@@ -980,7 +980,9 @@ export default {
   },
   methods: {
     etichetaSursa(sursa) {
-      return { vector: 'vector fiscal', date_identificare: 'date identificare', manual: 'manual' }[sursa] || sursa
+      return {
+        vector: 'vector fiscal', date_identificare: 'date identificare', manual: 'manual', registru: 'registrul ANAF',
+      }[sursa] || sursa
     },
     /**
      * Scoate din uz o entitate, sau o pune iar în lucru.
@@ -1043,8 +1045,11 @@ export default {
           if (r.noi) parti.push(`${r.noi} noi`)
           if (r.dezactivate) parti.push(`${r.dezactivate} fără drepturi acum`)
           this.info = parti.join(', ')
-          this.incarcaLista()
+
+          // Firmele abia intrate în listă își primesc numele pe loc.
+          return this.incarcaLista()
         })
+        .then(() => this.numeleDinRegistru())
         .catch(err => {
           this.eroare = this.mesajEroare(err, 'Sincronizarea a eșuat')
         })
@@ -1076,9 +1081,11 @@ export default {
         pas: 'mesaje', facut: 0, total: 1, text: 'Se caută documentele venite deja...',
       }
 
-      // Întâi se vede ce a intrat de curând: poate datele sunt deja acolo și
-      // n-are rost să se mai ceară o dată de la ANAF.
-      this.ceEDeja()
+      // Întâi numele, din serviciul public ANAF: fără token și în câteva
+      // secunde. Apoi se vede ce a intrat de curând: poate datele sunt deja
+      // acolo și n-are rost să se mai ceară o dată de la ANAF.
+      this.numeleDinRegistru()
+        .then(() => this.ceEDeja())
         .then(() => this.trimiteSolicitari(cifuri))
         .then(rezumat => this.descarcaMesajeNoi(rezumat))
         .then(rezumat => this.preiaRaspunsurile(rezumat))
@@ -1102,6 +1109,33 @@ export default {
         .finally(() => {
           this.solicitareInCurs = false
           this.progres = null
+        })
+    },
+
+    /**
+     * Numele firmelor rămase doar cu codul, luate din serviciul public ANAF.
+     *
+     * Prin SPV, numele vine din documentul de identificare: o cerere și o
+     * descărcare de fiecare firmă, prin token. La peste o mie de entități asta
+     * ține ore, iar lista stă între timp doar cu coduri. Aici se află toate
+     * dintr-o dată; documentele se cer mai departe, ca înainte.
+     */
+    numeleDinRegistru() {
+      if (!this.societati.some(s => s.in_lucru && s.tip !== 'pf' && !s.denumire)) {
+        return Promise.resolve()
+      }
+
+      if (this.progres) {
+        this.progres = {
+          pas: 'date', facut: 0, total: 1, text: 'Se iau denumirile firmelor de la ANAF...',
+        }
+      }
+
+      return this.$http.post('/anaf-societati/denumiri')
+        .then(() => this.incarcaLista())
+        .catch(err => {
+          // Fără nume lista merge mai departe: ele vin și din documentele SPV.
+          this.erori.push(this.mesajEroare(err, 'Denumirile nu au putut fi luate de la ANAF'))
         })
     },
 
