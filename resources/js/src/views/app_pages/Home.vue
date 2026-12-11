@@ -104,7 +104,7 @@
       <!-- Un cont fără niciun modul nu rămâne în fața unei pagini goale, fără
            să înțeleagă de ce. -->
       <div
-        v-if="!vizibile.length && !superAdmin"
+        v-if="alese !== null && !vizibile.length && !superAdmin"
         class="col-12"
       >
         <div class="card">
@@ -125,7 +125,7 @@
 
 <script>
 
-import { contextul, moduleStiute } from '@/libs/module'
+import { contextul, contextStiut, moduleStiute } from '@/libs/module'
 
 export default {
 
@@ -136,7 +136,7 @@ export default {
       tblRecords: [],
       showLoading: false,
       // Cardul de administrare apare doar pentru contul care are voie acolo
-      superAdmin: false,
+      superAdmin: Boolean(contextStiut().super_admin),
       // Înștiințările necitite, arătate până sunt confirmate
       notificari: [],
       /*
@@ -168,8 +168,7 @@ export default {
       ],
       /*
        * Modulele date contului acesta. „null" înseamnă că încă nu se știe —
-       * atunci se arată toate, ca la antet: ascunderea de aici e înlesnire, nu
-       * pază, iar cererile către un modul nedat sunt oprite oricum de server.
+       * atunci nu se arată niciun card, ca la antet, până răspunde serverul.
        */
       alese: moduleStiute(),
     }
@@ -178,9 +177,9 @@ export default {
     asset_path() {
       return window.asset_path
     },
-    /** Modulele pe care le are contul; cât timp nu se știe, se arată toate. */
+    /** Modulele pe care le are contul; cât timp nu se știe, niciunul. */
     vizibile() {
-      if (this.alese === null) return this.module
+      if (this.alese === null) return []
 
       return this.module.filter(modul => this.alese.indexOf(modul.cheie) !== -1)
     },
@@ -203,8 +202,7 @@ export default {
       .then(context => {
         this.superAdmin = Boolean(context.super_admin)
 
-        // Un server mai vechi nu trimite deloc câmpul: lipsa lui nu e o
-        // interdicție, e o necunoscută.
+        // Fără răspuns de la server rămâne ce se știa; nimic, dacă nu se știa.
         this.alese = Array.isArray(context.module) ? context.module : null
       })
       .catch(() => {

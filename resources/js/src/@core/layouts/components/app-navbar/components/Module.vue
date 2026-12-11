@@ -141,9 +141,9 @@ export default {
       esteAdministrator: Boolean(contextStiut().super_admin),
       /*
        * Modulele pe care le vede contul acesta — cumpărate de firmă și date lui
-       * de administratorul ei. Se pornește de la ce se știa de data trecută, ca
-       * antetul să nu clipească la fiecare încărcare; „null" înseamnă că încă nu
-       * se știe nimic.
+       * de administratorul ei. Se pornește de la ce se știa de data trecută
+       * despre contul acesta, ca antetul să nu clipească la fiecare încărcare;
+       * „null" înseamnă că încă nu se știe nimic.
        */
       alese: moduleStiute(),
     }
@@ -152,15 +152,15 @@ export default {
     /**
      * Modulele date contului, plus administrarea la cine are dreptul.
      *
-     * Cât timp nu se știe ce module are omul — prima intrare în aplicație, sau
-     * un server care n-a răspuns — se arată toate. Ascunderea de aici e doar
-     * înlesnire: cererile către un modul nedat sunt oprite oricum de server,
-     * oricine le-ar trimite. Un antet golit dintr-o pană de rețea ar fi însă o
-     * pagubă adevărată — omul ar crede că i-a dispărut aplicația.
+     * Cât timp nu se știe ce module are omul — prima intrare în aplicație, până
+     * răspunde serverul — nu se arată niciunul. Înainte se arătau toate, iar
+     * omul vedea siglele unor module pe care nu le are; apăsate, îl întorceau
+     * acasă. O siglă care apare cu o clipă mai târziu supără mai puțin decât
+     * una care nu duce nicăieri.
      */
     vizibile() {
       const alelui = this.alese === null
-        ? this.module
+        ? []
         : this.module.filter(modul => this.alese.indexOf(modul.cheie) !== -1)
 
       return this.esteAdministrator ? [...alelui, this.administrare] : alelui
@@ -176,19 +176,12 @@ export default {
       .then(context => {
         this.esteAdministrator = Boolean(context.super_admin)
 
-        /*
-         * Un server mai vechi nu trimite deloc câmpul „module". Atunci nu se
-         * ascunde nimic: lipsa lui nu e o interdicție, e o necunoscută.
-         */
+        // Fără răspuns de la server rămâne ce se știa; nimic, dacă nu se știa.
         this.alese = Array.isArray(context.module) ? context.module : null
       })
       .catch(() => {
-        /*
-         * Nu se sterge nimic la pana: raman valorile de la ultima incarcare, iar
-         * daca nici acelea nu sunt, modulele raman „necunoscute" — adica se
-         * arata toate. Serverul opreste oricum ce nu e voie.
-         */
-        this.alese = null
+        // La pana ramane ce se stia de la ultima incarcare a aceluiasi cont.
+        this.alese = moduleStiute()
       })
   },
   methods: {

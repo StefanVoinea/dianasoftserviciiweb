@@ -19,14 +19,48 @@ import axios from '@axios'
 const CHEIE = 'dianasoft_context'
 
 let cerere = null
+let cererePentru = null
 
-/** Ce se știa la ultima încărcare: {module, super_admin}. */
+/**
+ * Cine întreabă: contul și societatea selectată, cu tokenul lui.
+ *
+ * Se citesc din localStorage, nu de pe antetele implicite ale axios: acelea se
+ * pun abia când o pagină face prima ei cerere, iar antetul cu siglele și
+ * paznicul rutelor întreabă înaintea oricărei pagini. Fără asta, cererea pleca
+ * fără token ori fără societate, cădea, și omul rămânea cu ce se nimerea.
+ *
+ * @return {{token: string, companie: *, cheie: string}|null} null = nu e nimeni conectat
+ */
+const cine = () => {
+  try {
+    const token = window.localStorage.getItem('access_token')
+    const om = JSON.parse(window.localStorage.getItem('user') || 'null')
+    const societate = JSON.parse(window.localStorage.getItem('societateaCurenta') || 'null')
+
+    if (!token || !om || !om.id || !societate || !societate.id) return null
+
+    return { token, companie: societate.id, cheie: `${om.id}:${societate.id}` }
+  } catch (e) {
+    return null
+  }
+}
+
+/**
+ * Ce se știa la ultima încărcare: {module, super_admin}.
+ *
+ * Numai dacă a fost scris pentru același cont și aceeași societate. Altfel,
+ * cine se conecta după altcineva pe același browser — ori administratorul care
+ * intra „ca alt utilizator" — moștenea siglele și cardurile celui dinainte.
+ */
 export const contextStiut = () => {
   try {
     const scris = window.localStorage.getItem(CHEIE)
     const citit = scris ? JSON.parse(scris) : null
+    const eu = cine()
 
-    return citit && typeof citit === 'object' ? citit : {}
+    if (!citit || typeof citit !== 'object' || !eu || citit.pentru !== eu.cheie) return {}
+
+    return citit
   } catch (e) {
     return {}
   }
@@ -43,16 +77,32 @@ export const moduleStiute = () => {
  * Contextul contului, cerut o singură dată pe încărcare de pagină, oricâți ar
  * întreba între timp: și paznicul rutelor, și antetul cu siglele au nevoie de
  * el, iar două cereri pentru același răspuns n-ar folosi nimănui.
+ *
+ * „O singură dată" ține cât e același cont pe aceeași societate: la altă
+ * conectare, fără reîncărcarea paginii, se întreabă din nou.
  */
 export const contextul = () => {
-  if (cerere) return cerere
+  const eu = cine()
 
-  cerere = axios.get('/context')
+  // Nimeni conectat: nu e ce întreba, și nici ce ține minte.
+  if (!eu) return Promise.resolve({})
+
+  if (cerere && cererePentru === eu.cheie) return cerere
+
+  cererePentru = eu.cheie
+
+  const aMea = axios.get('/context', {
+    headers: {
+      Authorization: `Bearer ${eu.token}`,
+      AuthorizationHeader: eu.companie,
+    },
+  })
     .then(({ data }) => {
       const context = (data && data.data) || {}
 
       try {
         window.localStorage.setItem(CHEIE, JSON.stringify({
+          pentru: eu.cheie,
           module: Array.isArray(context.module) ? context.module : null,
           meniu_oprit: Array.isArray(context.meniu_oprit) ? context.meniu_oprit : null,
           super_admin: Boolean(context.super_admin),
@@ -65,17 +115,17 @@ export const contextul = () => {
     })
     .catch(() => {
       /*
-       * Pana nu se ține minte: cererea poate fi plecat prea devreme, înainte ca
-       * tokenul să ajungă pe antet, si atunci al doilea care întreabă trebuie să
-       * primească răspunsul adevărat, nu eșecul primului. Fără randul acesta, o
-       * singură cerere picata golea antetul pentru toată încărcarea paginii.
+       * Pana nu se ține minte: al doilea care întreabă trebuie să primească
+       * răspunsul adevărat, nu eșecul primului. Fără randul acesta, o singură
+       * cerere picata hotăra antetul pentru toată încărcarea paginii.
        */
-      cerere = null
+      if (cerere === aMea) cerere = null
 
-      // Se întoarce ce se știa de data trecută. Lipsa lui înseamnă „nu se știe",
-      // nu „nu are voie": pe necunoscut se lasă omul să treacă.
+      // Se întoarce ce se știa de data trecută, pentru același cont.
       return contextStiut()
     })
+
+  cerere = aMea
 
   return cerere
 }
@@ -138,6 +188,7 @@ export const faraModuleleNedate = (optiuni, oprite) => {
 /** La deconectare, ca următorul om să nu moștenească drepturile celui dinainte. */
 export const uitaModulele = () => {
   cerere = null
+  cererePentru = null
 
   try {
     window.localStorage.removeItem(CHEIE)
