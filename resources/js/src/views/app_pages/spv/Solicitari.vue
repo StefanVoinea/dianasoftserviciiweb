@@ -156,6 +156,7 @@
                 v-model="tiparire"
                 size="sm"
                 class="comutator-primar"
+                @change="tineBifa"
               >
                 <small
                   class="text-nowrap"
@@ -454,6 +455,7 @@
 <script>
 import vSelect from 'vue-select'
 import citesteFluxul, { areFlux } from '@/libs/flux'
+import { preferintele, tinePreferinta } from '@/libs/preferinte'
 
 export default {
   name: 'SpvSolicitariTab',
@@ -614,6 +616,7 @@ export default {
   },
   created() {
     this.incarcaSetarea()
+    this.incarcaBifa()
     this.incarcaLista()
     this.incarcaSocietati()
     this.incarcaCertificate()
@@ -628,6 +631,21 @@ export default {
     this.opresteCronometrul()
   },
   methods: {
+    /**
+     * Bifa de imprimare, așa cum a lăsat-o omul data trecută. Se ține pe
+     * contul lui, la server; neatinsă, rămâne cum pornește pagina.
+     */
+    incarcaBifa() {
+      preferintele().then(alese => {
+        if (typeof alese['spv.imprima_raspunsuri'] === 'boolean') {
+          this.tiparire = alese['spv.imprima_raspunsuri']
+        }
+      })
+    },
+    /** Se ține minte doar ce schimbă omul cu mâna lui. */
+    tineBifa(bifata) {
+      tinePreferinta('spv.imprima_raspunsuri', bifata)
+    },
     /**
      * Firmele din Entități înrolate — doar cele active: pentru celelalte, SPV
      * respinge oricum solicitarea.

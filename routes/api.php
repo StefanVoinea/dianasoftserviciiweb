@@ -153,6 +153,10 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/notificari', 'Api\NotificariController@aleMele');
     Route::post('/notificari/citeste-tot', 'Api\NotificariController@marcheazaToate');
     Route::post('/notificari/{notificare}/citita', 'Api\NotificariController@marcheazaCitita');
+
+    // Alegerile omului din interfata (bifele de imprimare), tinute pe contul lui
+    Route::get('/preferinte', 'Api\PreferinteController@aleMele');
+    Route::put('/preferinte', 'Api\PreferinteController@tine');
 });
 
 /*

@@ -172,6 +172,7 @@
                 v-model="tiparire"
                 size="sm"
                 class="comutator-primar"
+                @change="tineBifa('spv.imprima_declaratii_semnate', $event)"
               >
                 <small
                   class="text-nowrap"
@@ -228,6 +229,7 @@
                 v-model="tiparireRecipise"
                 size="sm"
                 class="comutator-verde"
+                @change="tineBifa('spv.imprima_recipise', $event)"
               >
                 <small
                   class="text-nowrap"
@@ -1371,6 +1373,7 @@
 
 <script>
 import citesteFluxul, { areFlux } from '@/libs/flux'
+import { preferintele, tinePreferinta } from '@/libs/preferinte'
 
 export default {
   name: 'SpvDeclaratii',
@@ -1623,6 +1626,7 @@ export default {
   created() {
     this.incarcaDrepturile()
     this.incarcaSetarea()
+    this.incarcaBifele()
     this.incarcaLista()
     this.reglaCronometrul()
   },
@@ -1636,6 +1640,27 @@ export default {
     window.removeEventListener('resize', this.masoaraPagina)
   },
   methods: {
+    /**
+     * Bifele de imprimare, așa cum le-a lăsat omul data trecută.
+     *
+     * Se țin pe contul lui, la server. Ce n-a atins niciodată rămâne cum
+     * pornește pagina: bifat.
+     */
+    incarcaBifele() {
+      preferintele().then(alese => {
+        if (typeof alese['spv.imprima_declaratii_semnate'] === 'boolean') {
+          this.tiparire = alese['spv.imprima_declaratii_semnate']
+        }
+
+        if (typeof alese['spv.imprima_recipise'] === 'boolean') {
+          this.tiparireRecipise = alese['spv.imprima_recipise']
+        }
+      })
+    },
+    /** Se ține minte doar ce schimbă omul cu mâna lui, nu ce pune pagina la pornire. */
+    tineBifa(cheie, bifata) {
+      tinePreferinta(cheie, bifata)
+    },
     /**
      * Câte rânduri încap pe ecran sub tabel, fără derulare.
      *
