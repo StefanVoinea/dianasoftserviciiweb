@@ -110,6 +110,8 @@ class AlertaEroareTest extends TestCase
             'SQLSTATE[42S22]: Unknown column' => 'migrate',
             'HTTP 429 — prea multe cereri' => 'limita',
             'The argument pdf-info.ps1 does not exist' => 'kit nou',
+            // [2026-12-12] Fisierul lipsa din arhiva nu e un script lipsa
+            'Documentul nu a putut fi citit din arhiva locală: Documentul nu se află în arhivă.' => 'mutat',
         ];
 
         foreach ($perechi as $eroare => $cuvant) {

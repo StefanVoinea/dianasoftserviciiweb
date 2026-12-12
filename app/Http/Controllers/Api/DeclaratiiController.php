@@ -1080,6 +1080,23 @@ class DeclaratiiController extends Controller
      */
     protected function depuneUna(AnafDeclaratie $declaratie, DepunereService $depunere): array
     {
+        /*
+         * Declaratia se citeste din nou chiar inainte de depunere. Lotul e
+         * incarcat tot la inceput, iar pana ii vine randul trec minute: daca
+         * intre timp a depus-o altcineva din birou, ea are deja indice, iar
+         * fisierul semnat si-a schimbat numele in arhiva. Fara recitire, ori
+         * pleca a doua oara la ANAF, ori nu-si mai gasea fisierul.
+         */
+        $declaratie->refresh();
+
+        if ($declaratie->index_recipisa) {
+            return [
+                'stare' => 'respins',
+                'mesaj' => 'Declarația a fost deja depusă, cu indexul ' . $declaratie->index_recipisa
+                    . '. Nu a mai fost trimisă încă o dată.',
+            ];
+        }
+
         // Documentul semnat poate sta pe server sau doar in arhiva clientului.
         if (!$declaratie->cale_pdf_semnat && !$declaratie->arhiva_semnat) {
             return ['stare' => 'respins', 'mesaj' => 'Declarația nu este semnată.'];
@@ -1090,6 +1107,26 @@ class DeclaratiiController extends Controller
         try {
             $depunere->autentificare();
             $rezultat = $depunere->depune($this->calePeServer($declaratie, 'cale_pdf_semnat', 'arhiva_semnat'));
+        } catch (ArhivaException $e) {
+            /*
+             * Documentul semnat nu mai e in arhiva de pe calculatorul clientului:
+             * mutat, sters ori redenumit de mana, sau arhiva e pe alta statie
+             * decat cea pornita acum. Inainte, eroarea scapa neprinsa si oprea
+             * tot lotul; acum cade doar declaratia aceasta, iar omului i se
+             * spune ce are de facut.
+             */
+            $mesaj = 'Declarația semnată nu a fost găsită în arhiva de pe calculatorul cu tokenul'
+                . ' („' . $declaratie->arhiva_semnat . '"). Dacă fișierul a fost mutat sau șters,'
+                . ' semnați declarația din nou și apoi depuneți-o. (' . $e->getMessage() . ')';
+
+            Jurnal::esec(
+                'declaratie_depunere',
+                'Depunerea declarației ' . $declaratie->tip . ' pentru ' . $declaratie->cui . ' a eșuat: ' . $mesaj,
+                [],
+                $declaratie->cui
+            );
+
+            return ['stare' => 'esuat', 'mesaj' => $mesaj];
         } catch (DeclaratieException $e) {
             Jurnal::esec(
                 'declaratie_depunere',

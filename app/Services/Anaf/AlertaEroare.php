@@ -64,6 +64,13 @@ class AlertaEroare
                 . ' ajunge întreg la ANAF. Adresele ANAF trebuie scoase de sub scanarea HTTPS.',
         ],
         [
+            // Inaintea scriptului lipsa: si fraza aceasta spune „nu a putut fi citit"
+            'tipar' => '/nu se află în arhivă/iu',
+            'fapt' => 'Documentul cerut nu mai e în arhiva de pe calculatorul clientului: a fost mutat,'
+                . ' șters ori redenumit de mână, sau arhiva lui e pe altă stație decât cea pornită acum.'
+                . ' Programul local merge. Dacă e o declarație semnată, se semnează din nou.',
+        ],
+        [
             // Scriptul lipsa se plange in doua feluri, dupa cum cade fraza
             'tipar' => '/\.ps1.{0,80}does not exist|does not exist.{0,80}\.ps1|nu a putut fi citit/i',
             'fapt' => 'Lipsește un script din dosarul programului local. Se repară cu un kit nou și'

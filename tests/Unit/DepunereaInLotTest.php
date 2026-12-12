@@ -196,6 +196,64 @@ class DepunereaInLotTest extends TestCase
         $this->assertSame('depus', $doi->fresh()->pas);
     }
 
+    /**
+     * [2026-12-12] Declarația semnată care nu mai e în arhiva clientului nu
+     * oprește lotul. Înainte, „Documentul nu se află în arhivă" scăpa neprinsă:
+     * cădea toată cererea, iar declarațiile de după ea nu mai plecau.
+     */
+    public function test_fisierul_lipsa_din_arhiva_nu_opreste_lotul(): void
+    {
+        $lipsa = $this->declaratie('66666666');
+        $lipsa->update(['cale_pdf_semnat' => null, 'arhiva_semnat' => 'FIRMA (66666666)/D112/semnata.pdf']);
+
+        $buna = $this->declaratie('77777777');
+
+        $arhiva = $this->createMock(\App\Services\Anaf\Arhiva\ArhivaService::class);
+        $arhiva->method('ia')->willThrowException(new \App\Services\Anaf\Arhiva\ArhivaException(
+            'Documentul nu a putut fi citit din arhiva locală: Documentul nu se află în arhivă.'
+        ));
+        $this->app->instance(\App\Services\Anaf\Arhiva\ArhivaService::class, $arhiva);
+
+        $depunere = $this->createMock(DepunereService::class);
+        $depunere->expects($this->once())->method('depune')
+            ->willReturn(['index_recipisa' => '119882870', 'eroare' => null, 'raspuns' => '']);
+
+        $pasi = $this->pasii([$lipsa->id, $buna->id], $depunere);
+        $gata = end($pasi);
+
+        $this->assertSame(1, $gata['depuse']);
+        $this->assertCount(1, $gata['erori']);
+        $this->assertStringContainsString('semnați declarația din nou', $gata['erori'][0]);
+
+        $this->assertNull($lipsa->fresh()->index_recipisa);
+        $this->assertSame('depus', $buna->fresh()->pas);
+    }
+
+    /**
+     * [2026-12-12] Ce a depus altcineva între timp nu mai pleacă a doua oară.
+     * Lotul se încarcă tot la început; până îi vine rândul unei declarații, un
+     * coleg o poate fi depus deja.
+     */
+    public function test_declaratia_depusa_intre_timp_nu_pleaca_a_doua_oara(): void
+    {
+        $una = $this->declaratie('88888888');
+
+        $incarcate = AnafDeclaratie::whereIn('id', [$una->id])->get();
+
+        // Colegul o depune dupa ce lotul a fost incarcat.
+        AnafDeclaratie::whereKey($una->id)->update(['index_recipisa' => '119882999', 'pas' => 'depus']);
+
+        $depunere = $this->createMock(DepunereService::class);
+        $depunere->expects($this->never())->method('depune');
+
+        $pasi = iterator_to_array((new DeclaratiiController())->pasiiDepunerii($incarcate, $depunere), false);
+        $gata = end($pasi);
+
+        $this->assertSame(0, $gata['depuse']);
+        $this->assertStringContainsString('119882999', $gata['erori'][0]);
+        $this->assertSame('119882999', $una->fresh()->index_recipisa);
+    }
+
     /** Fără dreptul de depunere, lotul nici nu pleacă. */
     public function test_fara_drept_lotul_nu_pleaca(): void
     {
