@@ -32,6 +32,26 @@ return [
         'throttle_ms' => 1200,
 
         /*
+         * Cat se tine in memorie comuna lista de mesaje, pe fiecare certificat.
+         *
+         * ANAF numara interogarile /listaMesaje si taie la 100 pe zi per
+         * certificat. La un birou cu un singur token, folosit de mai multi
+         * oameni — fiecare cu preluarea automata pornita in browserul lui —,
+         * plafonul se atinge in cateva ore: cinci pagini deschise, fiecare
+         * intreband din cinci in cinci minute, fac singure un apel pe minut.
+         *
+         * Tinuta cateva minute si impartita intre toti cei care intreaba in
+         * acelasi rastimp, lista cere ANAF-ului cel mult un apel la ragazul
+         * acesta, oricati ar fi. Raspunsurile din SPV vin oricum in minute sau
+         * ore, deci o lista veche de cateva minute nu pierde nimic. Pus pe 0,
+         * memoria se opreste si fiecare citire merge iar de-a dreptul la ANAF.
+         *
+         * 300 de secunde tin apelurile pe la unul la cinci minute per certificat;
+         * daca un birou tot atinge plafonul, se poate mari din `.env`.
+         */
+        'lista_cache_sec' => (int) env('SPV_LISTA_CACHE_SEC', 300),
+
+        /*
          * Pauza se tine pe fiecare certificat in parte, fiindca si ANAF numara
          * apelurile pe certificatul care le face: doua tokene ale aceluiasi
          * client n-au nicio treaba unul cu altul, iar asteptand pe amandoua

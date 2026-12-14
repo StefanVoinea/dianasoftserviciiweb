@@ -6,6 +6,7 @@ use App\Services\Anaf\Spv\Contracts\SpvTransport;
 use App\Support\Aplicatia;
 use App\Support\ContextUtilizator;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class SpvClient
@@ -80,13 +81,17 @@ class SpvClient
 
     public function listaMesaje(int $zile = 60, ?string $cif = null): array
     {
-        $query = ['zile' => min($zile, $this->config['zile_max'])];
+        $zile = min($zile, $this->config['zile_max']);
+
+        $query = ['zile' => $zile];
 
         if ($cif !== null) {
             $query['cif'] = $cif;
         }
 
-        return $this->json('/listaMesaje', $query);
+        return $this->dinCacheSauAnaf('m', $zile, $cif, function () use ($query) {
+            return $this->json('/listaMesaje', $query);
+        });
     }
 
     /**
@@ -96,17 +101,53 @@ class SpvClient
      */
     public function listaMesajeBrut(int $zile = 60): array
     {
-        $response = $this->call('/listaMesaje', ['zile' => min($zile, $this->config['zile_max'])]);
+        $zile = min($zile, $this->config['zile_max']);
 
-        $payload = json_decode($response->body(), true);
+        return $this->dinCacheSauAnaf('b', $zile, null, function () use ($zile) {
+            $response = $this->call('/listaMesaje', ['zile' => $zile]);
 
-        if (!is_array($payload)) {
-            throw new SpvException(
-                'Răspuns non-JSON de la SPV: ' . mb_substr($response->body(), 0, 300)
-            );
+            $payload = json_decode($response->body(), true);
+
+            if (!is_array($payload)) {
+                throw new SpvException(
+                    'Răspuns non-JSON de la SPV: ' . mb_substr($response->body(), 0, 300)
+                );
+            }
+
+            return $payload;
+        });
+    }
+
+    /**
+     * Lista de mesaje, tinuta putin in memorie comuna, pe fiecare certificat.
+     *
+     * ANAF numara interogarile /listaMesaje si taie la 100 pe zi per certificat.
+     * La un birou cu un singur token, folosit de mai multi oameni cu preluarea
+     * automata pornita, plafonul se atinge in cateva ore. Tinuta cateva minute
+     * si impartita intre toti cei care intreaba in acelasi rastimp, lista cere
+     * ANAF-ului cel mult un apel la ragazul acesta, oricati ar fi.
+     *
+     * Se tine minte numai izbanda: daca apelul arunca — token neconectat, PIN in
+     * asteptare, chiar plafonul atins — nimic nu se pastreaza, iar urmatoarea
+     * incercare merge iar la ANAF. Cheia poarta certificatul, ca doua tokene sa
+     * nu-si imparta lista, si felul cererii, ca „brut" (cu cui/serial) sa nu fie
+     * dat in locul celei obisnuite.
+     *
+     * @param  'm'|'b'  $fel
+     */
+    private function dinCacheSauAnaf(string $fel, int $zile, ?string $cif, callable $adu): array
+    {
+        $secunde = (int) ($this->config['lista_cache_sec'] ?? 0);
+
+        if ($secunde <= 0) {
+            return $adu();
         }
 
-        return $payload;
+        $cert = $this->certificate ? $this->certificate->idCurent() : null;
+
+        $cheie = 'spv_lista:' . ($cert ?? 'toate') . ':' . $fel . ':' . $zile . ':' . ($cif ?? '-');
+
+        return Cache::remember($cheie, $secunde, $adu);
     }
 
     /**
