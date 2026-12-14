@@ -475,13 +475,26 @@ class SpvController extends Controller
                 $storage->aduce($mesaj);
 
                 $descarcate++;
-            } catch (SpvException $e) {
-                $mesaj->update([
-                    'incercari' => $mesaj->incercari + 1,
-                    'ultima_eroare' => $e->getMessage(),
-                ]);
-
+            } catch (\Throwable $e) {
+                /*
+                 * Se prinde orice, nu doar o eroare de SPV: un singur mesaj cu
+                 * necaz — fie el si o pana de baza de date, ca numele de firma
+                 * prea lung care nu incapea in calea comenzii prin punte — nu
+                 * trebuie sa opreasca descarcarea celorlalte din lot. Pana acum,
+                 * prins numai SpvException, un asemenea mesaj rupea toata citirea
+                 * firmei, si mesaje, si raspunsuri la solicitari deopotriva.
+                 */
                 $erori[] = $mesaj->mesaj_id . ': ' . $e->getMessage();
+
+                // Insemnarea erorii nu are voie, la randul ei, sa rupa bucla.
+                try {
+                    $mesaj->update([
+                        'incercari' => $mesaj->incercari + 1,
+                        'ultima_eroare' => mb_substr($e->getMessage(), 0, 1000),
+                    ]);
+                } catch (\Throwable $ignorat) {
+                    // Daca nici atat nu se poate scrie, mergem mai departe.
+                }
             }
         }
 
