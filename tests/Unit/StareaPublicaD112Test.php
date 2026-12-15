@@ -184,6 +184,46 @@ class StareaPublicaD112Test extends TestCase
         });
     }
 
+    /**
+     * [2026-12-15] Gazda principala cade, recipisa se ia de pe gazda-sora.
+     *
+     * In decembrie 2026, odata cu noul portal ANAF, „stare.anaf.ro” a inceput
+     * sa reseteze legatura indata (TLS trece, raspunsul nu vine), iar recipisele
+     * firmelor neinrolate in SPV ramaneau neaduse. „epatrim.anaf.ro” raspundea.
+     * Interogarea trebuie sa treaca singura la gazda care raspunde — si sa ceara
+     * recipisa tot de la ea, nu de la cea cazuta.
+     */
+    public function test_cand_gazda_principala_cade_se_trece_la_cea_sora(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake();
+
+        config(['anaf.declaratii.gazde_stare' => [
+            'https://stare.anaf.ro/StareD112/vizualizareStare.do',
+            'https://epatrim.anaf.ro/StareD112/vizualizareStare.do',
+        ]]);
+        app()->forgetInstance(RecipisaService::class);
+
+        Http::fake([
+            // Gazda principala reseteaza legatura la orice cerere.
+            'stare.anaf.ro/*' => function () {
+                throw new \Illuminate\Http\Client\ConnectionException('Connection was reset');
+            },
+            'epatrim.anaf.ro/StareD112/ObtineRecipisa*' => Http::response('%PDF-1.4 recipisa de proba', 200, ['Content-Type' => 'application/pdf']),
+            'epatrim.anaf.ro/*' => Http::response($this->paginaCuRecipisa('Documentul este valid'), 200),
+        ]);
+
+        $declaratie = $this->declaratia();
+
+        $this->assertTrue($this->cheama($declaratie), 'recipisa trebuia adusă de pe gazda-soră');
+        $this->assertSame('finalizat', $declaratie->pas);
+        $this->assertStringContainsString('Documentul este valid', $declaratie->stare_declaratie);
+
+        // Recipisa s-a cerut de pe gazda care raspunde, nu de pe cea cazuta.
+        Http::assertSent(function ($cerere) {
+            return $cerere->url() === 'https://epatrim.anaf.ro/StareD112/ObtineRecipisa?numefisier=44556677.pdf';
+        });
+    }
+
     /** Cât timp ANAF încă prelucrează, recipisa nu se cere. */
     public function test_in_prelucrare_recipisa_nu_se_cere(): void
     {

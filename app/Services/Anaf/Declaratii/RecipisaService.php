@@ -47,6 +47,16 @@ class RecipisaService
      */
     protected $paginiStare = [];
 
+    /**
+     * Gazda StareD112 care raspunde acum, tinuta minte cat tine cererea.
+     *
+     * StareD112 traieste pe mai multe gazde-surori; cand una cade, cererea trece
+     * la urmatoarea (vezi `bazaStare`). O data aleasa, aceeasi gazda serveste tot
+     * ce urmeaza — lista starilor, pagina fiecarei declaratii, recipisa —, ca sa
+     * nu fie cautata la fiecare pas.
+     */
+    protected $bazaStare = null;
+
     public function __construct(
         array $config,
         SpvClient $spvClient,
@@ -435,14 +445,35 @@ class RecipisaService
         $deodata = max(1, (int) ($this->config['stari_deodata'] ?? 8));
 
         foreach (array_chunk($deIntrebat, $deodata) as $lot) {
-            $raspunsuri = Http::pool(function (Pool $bazin) use ($lot) {
+            $this->intreabaStareaLotului($lot);
+        }
+    }
+
+    /**
+     * Intreaba starea unui lot, trecand la gazda-sora daca prima nu raspunde.
+     *
+     * Gazda nu se cauta cu o cerere aparte: chiar raspunsul lotului o arata. Cat
+     * timp niciun raspuns nu vine de la o gazda (legatura resetata, cerere
+     * neajunsa), se incearca urmatoarea. Prima care intoarce o pagina ramane
+     * aleasa pentru tot ce urmeaza — loturile urmatoare, paginile declaratiilor,
+     * recipisa —, ca sa nu se mai bata drumul inchis.
+     *
+     * @param array<AnafDeclaratie> $lot
+     */
+    protected function intreabaStareaLotului(array $lot): void
+    {
+        // O gazda deja dovedita buna se foloseste de-a dreptul, fara a le reincerca.
+        $gazde = $this->bazaStare !== null ? [$this->bazaStare] : $this->gazdeStare();
+
+        foreach ($gazde as $gazda) {
+            $raspunsuri = Http::pool(function (Pool $bazin) use ($lot, $gazda) {
                 $cereri = [];
 
                 foreach ($lot as $declaratie) {
                     $cereri[] = $bazin->as((string) $declaratie->id)
                         ->asForm()
                         ->timeout($this->config['timeout'])
-                        ->post($this->config['url_stare'], [
+                        ->post($gazda, [
                             'ghis' => 'N',
                             'id' => $declaratie->index_recipisa,
                             'cui' => $declaratie->cui,
@@ -451,6 +482,8 @@ class RecipisaService
 
                 return $cereri;
             });
+
+            $aRaspuns = false;
 
             foreach ($lot as $declaratie) {
                 $raspuns = $raspunsuri[(string) $declaratie->id] ?? null;
@@ -462,7 +495,14 @@ class RecipisaService
                  */
                 if ($raspuns instanceof Response && $this->aVenitCuBine($raspuns)) {
                     $this->paginiStare[$declaratie->id] = $raspuns->body();
+                    $aRaspuns = true;
                 }
+            }
+
+            if ($aRaspuns) {
+                $this->bazaStare = $gazda;
+
+                return;
             }
         }
     }
@@ -496,7 +536,7 @@ class RecipisaService
         $nuSAPutut = function (string $pricina) use ($declaratie) {
             Log::warning('Starea publica D112 nu s-a putut afla: ' . $pricina, [
                 'declaratie' => $declaratie->id,
-                'adresa' => $this->config['url_stare'],
+                'adresa' => $this->bazaStare(),
             ]);
 
             $declaratie->update(['stare_declaratie' => 'In prelucrare']);
@@ -509,7 +549,7 @@ class RecipisaService
             try {
                 $raspuns = Http::asForm()
                     ->timeout($this->config['timeout'])
-                    ->post($this->config['url_stare'], [
+                    ->post($this->bazaStare(), [
                         'ghis' => 'N',
                         'id' => $declaratie->index_recipisa,
                         'cui' => $declaratie->cui,
@@ -652,6 +692,69 @@ class RecipisaService
         return true;
     }
 
+    /**
+     * Gazda StareD112 catre care se intreaba acum.
+     *
+     * Se incearca gazdele din `gazde_stare` in ordine si se alege prima care
+     * raspunde. In decembrie 2026 „stare.anaf.ro” primea legatura si o reseta
+     * indata, iar recipisele firmelor neinrolate in SPV ramaneau neaduse;
+     * „epatrim.anaf.ro” raspundea. Alegerea se tine minte cat tine cererea, asa
+     * ca gazda se cauta o singura data, nu la fiecare declaratie. Cand niciuna
+     * nu raspunde, ramane prima: cererea merge pe drumul dinainte si pricina
+     * ajunge in jurnal ca pana acum.
+     */
+    protected function bazaStare(): string
+    {
+        if ($this->bazaStare !== null) {
+            return $this->bazaStare;
+        }
+
+        $gazde = $this->gazdeStare();
+
+        foreach ($gazde as $gazda) {
+            if ($this->gazdaRaspunde($gazda)) {
+                return $this->bazaStare = $gazda;
+            }
+        }
+
+        return $this->bazaStare = (string) ($gazde[0] ?? '');
+    }
+
+    /** Gazdele StareD112 de incercat, in ordinea preferintei. */
+    protected function gazdeStare(): array
+    {
+        $gazde = $this->config['gazde_stare'] ?? [];
+
+        if (is_string($gazde)) {
+            $gazde = array_map('trim', explode(',', $gazde));
+        }
+
+        $gazde = array_values(array_filter((array) $gazde));
+
+        // Fara lista in config (unele teste dau doar „url_stare”), merge adresa unica.
+        if ($gazde === [] && !empty($this->config['url_stare'])) {
+            $gazde = [(string) $this->config['url_stare']];
+        }
+
+        return $gazde;
+    }
+
+    /**
+     * Gazda chiar raspunde? Un GET scurt pe formular: o legatura resetata sau
+     * neajunsa arunca (gazda cazuta), o pagina de eroare da peste 400 (gazda
+     * mutata). Doar un raspuns sub 400 o socoteste buna.
+     */
+    protected function gazdaRaspunde(string $url): bool
+    {
+        try {
+            return Http::timeout(min(15, (int) ($this->config['timeout'] ?? 15)))
+                ->get($url)
+                ->status() < 400;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     /** Adresa întreagă a recipisei, din rândul indicelui de pe StareD112. */
     protected function legaturaRecipisei(string $html, string $index): ?string
     {
@@ -676,7 +779,7 @@ class RecipisaService
                 return $legatura;
             }
 
-            $baza = parse_url((string) $this->config['url_stare']);
+            $baza = parse_url($this->bazaStare());
 
             return ($baza['scheme'] ?? 'https') . '://' . ($baza['host'] ?? 'stare.anaf.ro') . '/' . ltrim($legatura, '/');
         }

@@ -370,6 +370,25 @@ return [
         'url_recipisa' => env('ANAF_URL_RECIPISA', 'https://stare.anaf.ro/StareD112/ObtineRecipisa?numefisier='),
 
         /*
+         * StareD112 traieste pe mai multe gazde-surori, cu acelasi formular si
+         * acelasi raspuns: „stare.anaf.ro” si „epatrim.anaf.ro”. In decembrie
+         * 2026, odata cu noul portal ANAF, „stare.anaf.ro” a inceput sa primeasca
+         * legatura si s-o reseteze indata (TLS trece, raspunsul nu mai vine), iar
+         * toate recipisele firmelor neinrolate in SPV — singurele care depind de
+         * pagina publica — ramaneau neaduse. „epatrim.anaf.ro” raspundea normal.
+         *
+         * De aceea interogarea nu se mai leaga de o singura gazda: le incearca in
+         * ordine si o foloseste pe prima care raspunde, pentru tot ce urmeaza in
+         * cererea aceea (lista starilor, recipisa). Cand gazda principala revine,
+         * se intoarce singura la ea. Lista se poate schimba din `.env`, gazdele
+         * despartite prin virgula.
+         */
+        'gazde_stare' => array_values(array_filter(array_map('trim', explode(',', (string) env(
+            'ANAF_GAZDE_STARE',
+            'https://stare.anaf.ro/StareD112/vizualizareStare.do,https://epatrim.anaf.ro/StareD112/vizualizareStare.do'
+        ))))),
+
+        /*
          * Cate stari publice se intreaba deodata la verificarea recipiselor.
          *
          * StareD112 e o pagina publica, ceruta de pe serverul nostru: n-are
