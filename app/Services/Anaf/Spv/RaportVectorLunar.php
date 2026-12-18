@@ -26,6 +26,18 @@ use Carbon\Carbon;
 class RaportVectorLunar
 {
     /**
+     * Culege depunerile din recipisele venite in SPV, inainte de a le numara.
+     *
+     * @var DepuneriDinRecipise
+     */
+    protected $depuneriDinRecipise;
+
+    public function __construct(?DepuneriDinRecipise $depuneriDinRecipise = null)
+    {
+        $this->depuneriDinRecipise = $depuneriDinRecipise ?: new DepuneriDinRecipise();
+    }
+
+    /**
      * Ce declaratii se depun pentru fiecare obligatie din vector.
      *
      * Cheia e codul obligatiei (COD_IMP), asa cum il scrie ANAF in vectorul
@@ -82,8 +94,14 @@ class RaportVectorLunar
         $sfarsitulLunii = $inceputulLunii->copy()->endOfMonth();
 
         $entitati = AnafSocietate::inLucru()->orderBy('denumire')->orderBy('cif')->get();
-        $vectorul = $this->vectorulEntitatilor($entitati->pluck('cif')->all(), $inceputulLunii, $sfarsitulLunii);
-        $depunerile = $this->depunerileEntitatilor($entitati->pluck('cif')->all(), $anul);
+        $cifuri = $entitati->pluck('cif')->all();
+
+        // O depunere facuta altundeva lasa in SPV doar recipisa; din ea se scrie
+        // randul depunerii, ca situatia sa nu arate „nedepusa" ce ANAF a primit.
+        $this->depuneriDinRecipise->pentruCuiuri($cifuri);
+
+        $vectorul = $this->vectorulEntitatilor($cifuri, $inceputulLunii, $sfarsitulLunii);
+        $depunerile = $this->depunerileEntitatilor($cifuri, $anul);
 
         $randuri = [];
         $faraVector = [];

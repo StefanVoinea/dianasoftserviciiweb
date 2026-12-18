@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Models\AnafCertificat;
 use App\Models\AnafDeclaratie;
 use App\Models\AnafSocietate;
+use App\Models\SpvMesaj;
 use App\Models\VectorDeclaratie;
 use App\Models\VectorSpv;
 use App\Services\Anaf\Spv\RaportVectorLunar;
@@ -45,7 +46,7 @@ class RaportVectorLunarTest extends TestCase
     {
         foreach ([
             AnafDeclaratie::class, AnafSocietate::class, AnafCertificat::class,
-            VectorSpv::class, VectorDeclaratie::class,
+            VectorSpv::class, VectorDeclaratie::class, SpvMesaj::class,
         ] as $model) {
             $model::query()->toateCompaniile()->where('company_id', self::COMPANIE)->delete();
         }
@@ -190,6 +191,84 @@ class RaportVectorLunarTest extends TestCase
         $inFebruarie = (new RaportVectorLunar())->pentruLuna(2, 2026);
 
         $this->assertSame('555002', $inFebruarie['randuri'][0]['celule']['D390']['index_recipisa']);
+    }
+
+    /**
+     * O depunere al carei rezultat vine doar ca recipisa in SPV se numara.
+     *
+     * Firma la care contabilul nu e imputernicit in SPV — ori o declaratie
+     * depusa din alt program — nu lasa un rand in Declaratii fiscale: ANAF
+     * trimite doar recipisa. Din textul ei se scrie randul depunerii, iar
+     * situatia nu mai arata „nedepusa" ceea ce ANAF a primit.
+     */
+    public function test_recipisa_din_spv_fara_declaratie_se_numara_ca_depusa(): void
+    {
+        $this->entitate('33526142');
+        $this->obligatie('33526142', '412', 'Lunar', '2018-01-01');
+
+        SpvMesaj::create([
+            'company_id' => self::COMPANIE,
+            'certificat_id' => $this->certificat->id,
+            'mesaj_id' => '959943613',
+            'cif' => '33526142',
+            'tip' => 'RECIPISA',
+            'detalii' => 'recipisa pentru CIF 33526142, tip D112, '
+                . 'numar_inregistrare INTERNT-1328624496-2026/09-12-2026, perioada raportare 11.2026',
+            'data_creare' => '2026-12-09 01:00:09',
+            'incercari' => 0,
+        ]);
+
+        $raport = (new RaportVectorLunar())->pentruLuna(11, 2026);
+
+        $celula = $raport['randuri'][0]['celule']['D112'];
+
+        $this->assertTrue($celula['depusa'], 'recipisa din SPV dovedeste depunerea');
+        $this->assertSame('1328624496', $celula['index_recipisa']);
+        $this->assertFalse($celula['atentionare']);
+
+        // Randul s-a scris ca istoric incheiat, nu intra in coada de recipise.
+        $declaratie = AnafDeclaratie::query()->toateCompaniile()
+            ->where('cui', '33526142')->where('tip', 'D112')->firstOrFail();
+
+        $this->assertSame('finalizat', $declaratie->pas);
+        $this->assertSame(11, (int) $declaratie->luna);
+        $this->assertSame(2026, (int) $declaratie->anul);
+    }
+
+    /** Recipisa pe un index deja depus in aplicatie nu scrie un dublet. */
+    public function test_recipisa_nu_dubleaza_randul_depus_in_aplicatie(): void
+    {
+        $this->entitate('33526142');
+        $this->obligatie('33526142', '300', 'Lunar', '2017-01-01');
+
+        AnafDeclaratie::create([
+            'company_id' => self::COMPANIE,
+            'cui' => '33526142',
+            'tip' => 'D300',
+            'luna' => 11,
+            'anul' => 2026,
+            'nume_fisier' => 'd300.pdf',
+            'pas' => 'finalizat',
+            'index_recipisa' => '1333260233',
+            'data_depunere' => '2026-12-16 21:27:12',
+        ]);
+
+        SpvMesaj::create([
+            'company_id' => self::COMPANIE,
+            'certificat_id' => $this->certificat->id,
+            'mesaj_id' => '962074258',
+            'cif' => '33526142',
+            'tip' => 'RECIPISA',
+            'detalii' => 'recipisa pentru CIF 33526142, tip D300, '
+                . 'numar_inregistrare INTERNT-1333260233-2026/16-12-2026, perioada raportare 11.2026',
+            'data_creare' => '2026-12-16 09:28:07',
+            'incercari' => 0,
+        ]);
+
+        (new RaportVectorLunar())->pentruLuna(11, 2026);
+
+        $this->assertSame(1, AnafDeclaratie::query()->toateCompaniile()
+            ->where('cui', '33526142')->where('tip', 'D300')->count());
     }
 
     /** Felul perioadei scris in declaratie (D406: L/T/A) bate ghicitul din distante. */
