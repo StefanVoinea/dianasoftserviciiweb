@@ -13,131 +13,141 @@
 @import url("https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Public+Sans:wght@400;500;600;700&family=Libre+Caslon+Display&family=Archivo:wght@400;500;600;700&family=Michroma&family=Sora:wght@400;500;600;700&display=swap");
 
 /* ==========================================================================
-   1. DS GARAGE — crem cald, teracota, forme pill
+   1. DS CORE — mov-ul din sigla Firefox pe intuneric, cu auriu in contrast
+
+   Doua culori se cauta una pe alta: movul Firefox (#9059ff) ca accent principal
+   si un auriu cald (#ffb224) ca sa-i raspunda — perechea rece/cald din chiar
+   flacara siglei, cele mai departate una de alta pe roata culorilor. Aurul
+   atinge doar accentele mici (capul de tabel, linkuri) si capatul gradientului
+   de pe itemul activ, unde movul trece in auriu.
    ========================================================================== */
 
-.skin-dsgarage {
-  --ds-titlu: "Caprasimo", "Figtree", cursive;
-  --ds-text: "Figtree", "Public Sans", sans-serif;
-  --ds-accent: #c67139;
-  --ds-accent-inchis: #b2622d;
-  --ds-hartie: #f5ead8;
-  --ds-suprafata: #ebddc5;
-  --ds-cerneala: #201e1d;
+.skin-dscore {
+  --dsc-mov: #9059ff;
+  --dsc-mov-inchis: #7542e5;
+  --dsc-contrast: #ffb224;
+  --dsc-fundal: #0e0b18;
+  --dsc-suprafata: #171326;
+  --dsc-cerneala: #ece9f7;
+  --dsc-fir: #2b2442;
 
-  background-color: var(--ds-hartie);
-  color: var(--ds-cerneala);
-  font-family: var(--ds-text);
+  background-color: var(--dsc-fundal);
+  color: var(--dsc-cerneala);
+  font-family: "Public Sans", sans-serif;
 
   h1, h2, h3, h4, h5, h6,
   .card-title,
   .brand-text {
-    color: var(--ds-cerneala);
-    font-family: var(--ds-titlu);
-    font-weight: 400;
-    letter-spacing: -0.015em;
-    line-height: 1.12;
+    color: var(--dsc-cerneala);
+    font-family: "Sora", sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.01em;
   }
 
-  /* Forme: pill pe tot ce se apasa si se scrie */
-  .btn:not(.btn-icon) {
-    border-radius: 999px;
+  .btn:not(.btn-icon),
+  .badge {
+    border-radius: 10px;
   }
 
   .form-control,
   .custom-select,
   .vs__dropdown-toggle,
   .input-group-text {
-    border-radius: 999px;
+    background-color: rgb(23 19 38 / 70%);
+    border-color: var(--dsc-fir);
+    border-radius: 10px;
+    color: var(--dsc-cerneala);
   }
 
   textarea.form-control {
-    border-radius: 16px;
+    border-radius: 12px;
   }
 
   .card {
-    background-color: #fffaf1;
-    border: 1px solid rgb(198 113 57 / 12%);
-    border-radius: 28px;
-    box-shadow: 0 4px 18px rgb(46 43 37 / 6%) !important;
+    background-color: var(--dsc-suprafata);
+    border: 1px solid var(--dsc-fir);
+    border-radius: 14px;
+    box-shadow: 0 6px 22px rgb(144 89 255 / 8%) !important;
   }
 
   .alert {
-    border-radius: 16px;
-  }
-
-  .badge {
-    border-radius: 999px;
+    border-radius: 12px;
   }
 
   .btn-primary {
-    background-color: var(--ds-accent) !important;
-    border-color: var(--ds-accent) !important;
-    color: #fff2eb !important;
+    background-color: var(--dsc-mov) !important;
+    border-color: var(--dsc-mov) !important;
+    color: #fff !important;
+    font-weight: 600;
   }
 
   .btn-primary:hover,
   .btn-primary:focus {
-    background-color: var(--ds-accent-inchis) !important;
-    border-color: var(--ds-accent-inchis) !important;
+    background-color: var(--dsc-mov-inchis) !important;
+    border-color: var(--dsc-mov-inchis) !important;
+    box-shadow: 0 0 0 2px rgb(255 178 36 / 35%) !important;
   }
 
-  .text-primary { color: var(--ds-accent) !important; }
+  .text-primary { color: var(--dsc-mov) !important; }
+
+  /* Auriul, in contrast cu movul, pe accente mici */
+  a:not(.btn):not(.nav-link):not(.dropdown-toggle) { color: var(--dsc-contrast); }
 
   .table thead th {
-    background-color: var(--ds-suprafata);
-    color: var(--ds-cerneala);
-    font-family: var(--ds-text);
+    background-color: rgb(144 89 255 / 10%);
+    color: var(--dsc-contrast);
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
   .table tbody tr:hover {
-    background-color: rgb(198 113 57 / 6%);
+    background-color: rgb(144 89 255 / 6%);
   }
 
-  /* Navigatia laterala, inchisa si calda */
-  .main-menu.menu-light {
-    background-color: #2e2b25;
-  }
-
+  /* Navigatia laterala, intunecata cu fir mov */
+  .main-menu.menu-light,
   .main-menu.menu-light .navigation {
-    background-color: #2e2b25;
+    background-color: #0b0815;
+    border-right: 1px solid var(--dsc-fir);
   }
 
   .main-menu.menu-light .navigation > li > a,
   .main-menu.menu-light .navigation li a {
-    border-radius: 999px;
-    color: #e8dcc8;
+    border-radius: 10px;
+    color: #b9b0d4;
   }
 
   .main-menu.menu-light .navigation > li.active > a {
-    background: linear-gradient(118deg, var(--ds-accent), rgb(198 113 57 / 70%));
-    box-shadow: 0 0 10px 1px rgb(198 113 57 / 70%);
-    color: #fff2eb;
+    background: linear-gradient(118deg, var(--dsc-mov), var(--dsc-contrast));
+    box-shadow: 0 0 12px 1px rgb(144 89 255 / 45%);
+    color: #fff;
   }
 
-  .main-menu .brand-text { color: #ffc6a5; }
+  .main-menu .brand-text { color: var(--dsc-mov); }
 
   .header-navbar {
-    background-color: #fffaf1 !important;
+    background-color: rgb(23 19 38 / 85%) !important;
+    border-bottom: 1px solid var(--dsc-fir);
+    box-shadow: none !important;
   }
 
   /* Meniul orizontal, cel folosit in aplicatia aceasta */
   .horizontal-menu-wrapper .header-navbar {
-    background-color: #2e2b25 !important;
+    background-color: #0b0815 !important;
+    border-bottom: 1px solid var(--dsc-fir);
+    box-shadow: none !important;
   }
 
   .horizontal-menu-wrapper .header-navbar .nav-link,
   .horizontal-menu-wrapper .header-navbar .dropdown-toggle {
-    border-radius: 999px;
-    color: #e8dcc8 !important;
+    border-radius: 10px;
+    color: #b9b0d4 !important;
   }
 
   .horizontal-menu-wrapper .header-navbar .nav-item.active > .nav-link,
   .horizontal-menu-wrapper .header-navbar .active > .dropdown-toggle {
-    background: linear-gradient(118deg, var(--ds-accent), rgb(198 113 57 / 70%)) !important;
-    color: #fff2eb !important;
+    background: linear-gradient(118deg, var(--dsc-mov), var(--dsc-contrast)) !important;
+    color: #fff !important;
   }
 
 }

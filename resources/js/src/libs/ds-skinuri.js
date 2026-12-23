@@ -22,12 +22,12 @@ export const skinuri = [
     icon: 'GridIcon',
   },
   {
-    id: 'dsgarage',
-    nume: 'Cald',
-    descriere: 'Crem cald, teracotă, forme rotunjite',
-    clasa: 'skin-dsgarage',
-    intunecat: false,
-    icon: 'ToolIcon',
+    id: 'dscore',
+    nume: 'Core',
+    descriere: 'Mov Firefox pe întuneric, cu auriu în contrast',
+    clasa: 'skin-dscore',
+    intunecat: true,
+    icon: 'HexagonIcon',
   },
   {
     id: 'industrial',
