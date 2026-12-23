@@ -496,6 +496,55 @@ class PunteTunelTest extends TestCase
         $this->assertNull($inrolate[0]->bridge_url, 'adresa din rețea nu mai înseamnă nimic prin tunel');
     }
 
+    /**
+     * Un token înrolat pe un calculator deja licențiat își ia pe loc licența lui.
+     *
+     * Licența e a calculatorului: cel vechi, de pe același cod de instalare, o
+     * poartă. Fără asta, tokenul nou rămânea cu `licenta_pana_la` gol până la
+     * reînnoire — arătat nelicențiat în ecranul de certificate, deși programul
+     * local e licențiat.
+     */
+    public function test_tokenul_inrolat_pe_calculator_licentiat_isi_ia_licenta(): void
+    {
+        $this->certificat->update(['licenta_pana_la' => now()->addDays(20)]);
+        $candExpira = $this->certificat->fresh()->licenta_pana_la;
+
+        $lista = [[
+            'thumbprint' => strtoupper(bin2hex(random_bytes(20))),
+            'cn' => 'IONESCU MARIA',
+            'subiect' => 'CN=IONESCU MARIA',
+            'emitent' => 'CN=certSIGN Qualified CA',
+            'valabil_pana_la' => now()->addYear()->toDateTimeString(),
+        ]];
+
+        // Același cod de instalare ca al certificatului deja licențiat.
+        $inrolate = $this->app->make(CertificatService::class)->inroleazaDinAgent($lista, 'cod-de-instalare');
+
+        $this->assertCount(1, $inrolate);
+        $this->assertNotNull($inrolate[0]->licenta_pana_la, 'tokenul nou și-a luat licența calculatorului');
+        $this->assertSame(
+            $candExpira->toDateTimeString(),
+            $inrolate[0]->licenta_pana_la->toDateTimeString()
+        );
+    }
+
+    /** Pe un calculator fără licență, tokenul nou rămâne nelicențiat, ca înainte. */
+    public function test_tokenul_inrolat_pe_calculator_nelicentiat_ramane_fara_licenta(): void
+    {
+        $lista = [[
+            'thumbprint' => strtoupper(bin2hex(random_bytes(20))),
+            'cn' => 'IONESCU MARIA',
+            'subiect' => 'CN=IONESCU MARIA',
+            'emitent' => 'CN=certSIGN Qualified CA',
+            'valabil_pana_la' => now()->addYear()->toDateTimeString(),
+        ]];
+
+        $inrolate = $this->app->make(CertificatService::class)->inroleazaDinAgent($lista, 'cod-de-instalare');
+
+        $this->assertCount(1, $inrolate);
+        $this->assertNull($inrolate[0]->licenta_pana_la);
+    }
+
     /** Certificatele auto-semnate din magazinul Windows nu intră în evidență. */
     public function test_certificatele_nesemnate_de_o_autoritate_raman_afara(): void
     {

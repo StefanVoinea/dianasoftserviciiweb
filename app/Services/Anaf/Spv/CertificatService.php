@@ -407,6 +407,18 @@ class CertificatService
             $lista = [$lista];
         }
 
+        /*
+         * Licenta e a calculatorului, nu a tokenului: toate tokenele aceluiasi
+         * kit (acelasi cod de instalare) impart una singura. Daca pe calculatorul
+         * acesta exista deja o licenta — pusa cand s-a inrolat un token de dinainte
+         * —, tokenul nou si-o ia de la ei, din chiar clipa inrolarii. Altfel ar fi
+         * ramas cu licenta_pana_la gol pana la urmatoarea reinnoire: aratat ca
+         * nelicentiat in ecranul de certificate, desi programul local e licentiat.
+         */
+        $licentaInstalarii = AnafCertificat::query()
+            ->where('bridge_token', $codInstalare)
+            ->max('licenta_pana_la');
+
         $rezultat = [];
 
         foreach ($lista as $date) {
@@ -421,7 +433,14 @@ class CertificatService
                 'bridge_token' => $codInstalare,
                 // Adresa din retea nu mai inseamna nimic: comenzile trec prin punte.
                 'bridge_url' => null,
-            ])->save();
+            ]);
+
+            // Un token care nu are inca licenta proprie o ia pe a calculatorului.
+            if (!$certificat->licenta_pana_la && $licentaInstalarii) {
+                $certificat->licenta_pana_la = $licentaInstalarii;
+            }
+
+            $certificat->save();
 
             $rezultat[] = $certificat;
         }
