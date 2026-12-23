@@ -212,8 +212,58 @@ class CertificatService
     {
         return $this->cerutExplicit()
             ?? $this->alUtilizatorului()
-            ?? AnafCertificat::where('activ', true)->where('implicit', true)->first()
+            ?? $this->implicitValabil()
             ?? $this->dinConfiguratie();
+    }
+
+    /**
+     * Certificatul implicit al firmei — sau, daca el a expirat si firma are
+     * altul inca valabil, acela.
+     *
+     * Pe calea asta trec sarcinile fara om in spate: folderul urmarit, depunerea
+     * automata. Un token reinnoit nu mai trebuie asteptat sa fie si marcat
+     * implicit ca ele sa mearga; cat timp certificatul implicit e valabil, el
+     * ramane insa cel ales, ca pana acum.
+     */
+    protected function implicitValabil(): ?AnafCertificat
+    {
+        $implicit = AnafCertificat::where('activ', true)->where('implicit', true)->first();
+
+        if ($implicit && !$implicit->expirat) {
+            return $implicit;
+        }
+
+        $valabil = $this->preferaValabil(
+            AnafCertificat::where('activ', true)->get()->filter(function (AnafCertificat $certificat) {
+                return !$certificat->expirat;
+            })
+        );
+
+        return $valabil ?: $implicit;
+    }
+
+    /**
+     * Dintr-un pumn de certificate, cel mai bun de folosit acum.
+     *
+     * Intai cele inca valabile — un token reinnoit se alege fara sa mai astepte
+     * sa fie si marcat implicit —, apoi cel marcat implicit, iar la urma cel
+     * valabil mai mult timp. Daca toate au expirat tot se intoarce unul, ca
+     * eroarea sa-l numeasca pe cel pe care clientul il stie drept al lui.
+     *
+     * @param  \Illuminate\Support\Collection<int, AnafCertificat>  $certificate
+     */
+    protected function preferaValabil($certificate): ?AnafCertificat
+    {
+        return $certificate
+            ->sortByDesc(function (AnafCertificat $certificat) {
+                return sprintf(
+                    '%d%d%020d',
+                    $certificat->expirat ? 0 : 1,
+                    $certificat->implicit ? 1 : 0,
+                    optional($certificat->valabil_pana_la)->timestamp ?: 0
+                );
+            })
+            ->first();
     }
 
     /** Selectia din interfata, trimisa ca antet sau parametru. */
@@ -230,7 +280,8 @@ class CertificatService
 
     /**
      * Certificatul atribuit utilizatorului conectat. Cand are mai multe, se ia
-     * cel marcat implicit, altfel primul atribuit.
+     * cel inca valabil — ca un token reinnoit sa mearga de indata ce a fost
+     * inrolat —, dintre ele cel marcat implicit.
      */
     protected function alUtilizatorului(): ?AnafCertificat
     {
@@ -260,10 +311,9 @@ class CertificatService
                     }
                 })
                 ->pluck('certificat_id'))
-            ->orderByDesc('implicit')
             ->get();
 
-        return $certificate->first();
+        return $this->preferaValabil($certificate);
     }
 
     /** Certificatul din .env, inregistrat la prima folosire. */
