@@ -129,6 +129,59 @@ class PunteTunelTest extends TestCase
         $this->assertSame('asteapta', $comanda->stare);
     }
 
+    /**
+     * Un token reînnoit pe un calculator deja licențiat primește tot jeton semnat.
+     *
+     * Licența e a calculatorului, nu a tokenului: cel reînnoit, înrolat după ce
+     * calculatorul fusese licențiat, n-are propriul `licenta_pana_la`, dar un
+     * frate de pe același kit îl are. Dacă ne-am uita numai la rândul lui, i-am
+     * trimite codul static, iar programul local licențiat l-ar respinge cu
+     * „Comanda nu este semnată de server".
+     */
+    public function test_tokenul_reinnoit_pe_calculator_licentiat_primeste_jeton_semnat(): void
+    {
+        $this->app->make(Licente::class)->pregatesteCheile();
+
+        // Fratele vechi, de pe același kit, poartă licența calculatorului.
+        AnafCertificat::create([
+            'company_id' => self::COMPANIE,
+            'thumbprint' => strtoupper(bin2hex(random_bytes(20))),
+            'cn' => 'POPESCU ION',
+            'activ' => false,
+            'valabil_pana_la' => now()->subDays(3),
+            'bridge_token' => 'cod-de-instalare',
+            'mod_legatura' => 'tunel',
+            'licenta_pana_la' => now()->addDays(20),
+        ]);
+
+        // Tokenul reînnoit n-are licență proprie, dar e pe același bridge_token.
+        $this->assertNull($this->certificat->licenta_pana_la);
+        $this->assertTrue($this->punte()->instalareaLicentiata($this->certificat));
+
+        $comanda = $this->punte()->pune(
+            $this->certificat,
+            Request::create('/api/punte/1/spv/listaMesaje', 'GET'),
+            '/spv/listaMesaje'
+        );
+
+        $this->assertStringStartsWith('Bearer v1.', $comanda->antete['authorization']);
+        $this->assertNotSame('Bearer cod-de-instalare', $comanda->antete['authorization']);
+    }
+
+    /** Un calculator fără nicio licență primește tot codul static, ca înainte. */
+    public function test_calculatorul_nelicentiat_de_tot_primeste_codul_static(): void
+    {
+        $this->assertFalse($this->punte()->instalareaLicentiata($this->certificat));
+
+        $comanda = $this->punte()->pune(
+            $this->certificat,
+            Request::create('/api/punte/1/certificate', 'GET'),
+            '/certificate'
+        );
+
+        $this->assertSame('Bearer cod-de-instalare', $comanda->antete['authorization']);
+    }
+
     /** Corpurile mari nu intră în tabel, ci în storage. */
     public function test_corpul_comenzii_se_scrie_pe_disc_nu_in_tabel(): void
     {

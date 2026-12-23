@@ -96,6 +96,37 @@ class Punte
             && $certificat->agent_vazut_la->gt(now()->subSeconds(self::AGENT_TREAZ_SECUNDE));
     }
 
+    /**
+     * Calculatorul de pe care lucrează certificatul acesta e deja licențiat?
+     *
+     * Licența e a calculatorului, nu a certificatului: toate tokenele aceluiași
+     * kit (același bridge_token) împart una singură. De aceea nu ne uităm numai
+     * la rândul lui, ci la toate ale instalării.
+     *
+     * Un token reînnoit, înrolat după ce calculatorul fusese deja licențiat,
+     * n-apucă să-și capete propriul `licenta_pana_la` — dar programul local e
+     * licențiat și, de la licență încoace, nu mai primește decât jeton semnat.
+     * Uitându-ne doar la rândul lui l-am fi crezut neinstalat și i-am fi trimis
+     * codul static, pe care programul licențiat îl respinge: „Comanda nu este
+     * semnată de server". Așa, un token nou pe un calculator știut merge din
+     * prima, fără să aștepte reînnoirea licenței.
+     */
+    public function instalareaLicentiata(AnafCertificat $certificat): bool
+    {
+        if ($certificat->licenta_pana_la) {
+            return true;
+        }
+
+        if (!$certificat->bridge_token) {
+            return false;
+        }
+
+        return AnafCertificat::query()->toateCompaniile()
+            ->where('bridge_token', $certificat->bridge_token)
+            ->whereNotNull('licenta_pana_la')
+            ->exists();
+    }
+
     public function adresa(AnafCertificat $certificat): string
     {
         return rtrim(config('app.url'), '/') . '/api/punte/' . $certificat->id;
@@ -216,7 +247,7 @@ class Punte
          * iar programul local cere ce știe el. Un program licențiat recunoaște
          * jetonul; unul care abia s-a instalat, doar codul lui de instalare.
          */
-        $antete['authorization'] = 'Bearer ' . ($certificat->licenta_pana_la
+        $antete['authorization'] = 'Bearer ' . ($this->instalareaLicentiata($certificat)
             ? $this->licente->jeton()
             : $certificat->bridge_token);
 
